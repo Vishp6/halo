@@ -54,6 +54,12 @@ struct IslandRootView: View {
                                    startRadius: 4, endRadius: 280)
                         .transition(.opacity)
                 }
+                if timer.isFocus && timer.state == .running {
+                    RadialGradient(colors: [Color.orange.opacity(0.32), Color.orange.opacity(0)],
+                                   center: UnitPoint(x: 0.5, y: 0.6),
+                                   startRadius: 4, endRadius: 280)
+                        .transition(.opacity)
+                }
                 RadialGradient(colors: [glowColor.opacity(0.24 * glowStrength * (1 + Double(boost) * 0.6)),
                                         glowColor.opacity(0)],
                                center: UnitPoint(x: 0.12, y: 0.62),
@@ -110,6 +116,23 @@ struct IslandRootView: View {
         }
         .padding(.top, geometry.topOffset)
         .frame(width: IslandGeometry.panelWidth, height: geometry.panelHeight, alignment: .top)
+        .overlay(alignment: .top) {
+            // Circles sit in this panel, which is flush with the top of the
+            // screen. Screen frames use AppKit y (up from the bottom); SwiftUI
+            // .position y grows down from the top. Using the AppKit y as-is
+            // was putting the circles at the bottom of the transparent panel,
+            // which looks like a floating icon in the middle of the screen.
+            if model.dragProgress == nil, !model.isExpanded {
+                let originX = geometry.centerX - IslandGeometry.panelWidth / 2
+                let screenTop = geometry.screenFrame.maxY
+                ForEach(model.satelliteFrames(), id: \.0.id) { pair in
+                    SatelliteView(item: pair.0)
+                        .position(x: pair.1.midX - originX,
+                                  y: screenTop - pair.1.midY)
+                        .onTapGesture { model.selectSatellite(pair.0) }
+                }
+            }
+        }
         .animation(IslandRootView.animation(for: mode), value: mode)
         .animation(.spring(response: 0.3, dampingFraction: 0.62), value: model.isHovering)
         .animation(.spring(response: 0.4, dampingFraction: 0.74), value: model.notificationExpanded)
@@ -152,10 +175,15 @@ struct IslandRootView: View {
         case .idle:
             Color.clear.frame(width: 1, height: 1)
         case .compact:
-            CompactView(nowPlaying: nowPlaying, timer: timer, battery: battery,
-                        geometry: geometry, inset: inset, animate: model.canAnimate,
-                        namespace: ns)
-                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .top)))
+            if let banner = model.contextBanner, nowPlaying.info?.isPlaying != true, timer.state == .idle {
+                ContextCompactView(banner: banner, geometry: geometry, inset: inset)
+                    .transition(.opacity)
+            } else {
+                CompactView(nowPlaying: nowPlaying, timer: timer, battery: battery,
+                            geometry: geometry, inset: inset, animate: model.canAnimate,
+                            namespace: ns)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .top)))
+            }
         case .activity:
             if let activity = model.currentActivity {
                 ActivityView(activity: activity, geometry: geometry, inset: inset,
@@ -656,10 +684,12 @@ struct ActivityView: View {
                     Text(activity.title)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
-                    Text(activity.subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.6))
-                        .lineLimit(1)
+                    if !activity.subtitle.isEmpty {
+                        Text(activity.subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -668,5 +698,37 @@ struct ActivityView: View {
         }
         .foregroundStyle(Color.white)
         .frame(width: size.width, height: size.height, alignment: .top)
+    }
+}
+
+
+/// Compact island for a frontmost-app context (slides, a call, a download).
+struct ContextCompactView: View {
+    let banner: ContextBanner
+    let geometry: IslandGeometry
+    let inset: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: banner.symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(nsColor: banner.tint))
+                .frame(width: geometry.sideWidth, height: geometry.compactHeight)
+            Color.clear.frame(width: geometry.centerGap, height: geometry.compactHeight)
+            VStack(spacing: 1) {
+                Text(banner.title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                if !banner.subtitle.isEmpty {
+                    Text(banner.subtitle)
+                        .font(.system(size: 9, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Color.white.opacity(0.7))
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: geometry.sideWidth, height: geometry.compactHeight)
+        }
+        .padding(.horizontal, inset)
+        .foregroundStyle(Color.white)
     }
 }

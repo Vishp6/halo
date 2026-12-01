@@ -273,7 +273,7 @@ final class IslandWindowController {
     }
 
     private func collapseIfClickOutside() {
-        guard !model.pillScreenRect().insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) else { return }
+        guard !model.hitTestRect().contains(NSEvent.mouseLocation) else { return }
         if model.isExpanded {
             model.collapse()
         } else if model.notificationExpanded {
@@ -286,7 +286,7 @@ final class IslandWindowController {
             hoverWatch = nil
             return
         }
-        let inside = model.pillScreenRect().insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+        let inside = model.hitTestRect().contains(NSEvent.mouseLocation)
         if panel.ignoresMouseEvents == inside {
             panel.ignoresMouseEvents = !inside
         }

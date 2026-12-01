@@ -43,7 +43,7 @@ final class NotificationMonitor: ObservableObject {
     /// Texts straight from Messages' database (works with Desktop banners off).
     private var messagesWatcher: MessagesWatcher?
     /// Texts already shown (from any source), to show each one once.
-    private var recentTexts: [(text: String, id: UUID, date: Date)] = []
+    private var recentTexts: [(text: String, title: String, thread: String, id: UUID, date: Date)] = []
     private var tokens: [NSObjectProtocol] = []
     /// Banners seen through AX while the database is the source (for buttons and dismiss).
     private var assistBanners: [(key: String, title: String, handle: BannerHandle, date: Date)] = []
@@ -265,7 +265,7 @@ final class NotificationMonitor: ObservableObject {
             // macOS writes a notification to its database only once the
             // banner is gone, so a visible banner is delivered from AX right
             // away; the database covers apps whose alert style is None.
-            if item.kind == .message, let id = recentText(item.body) {
+            if item.kind == .message, let id = recentText(item.body, title: item.title, thread: item.replyTarget) {
                 // Already in the island from chat.db: the banner only gives
                 // the contact's name. It's closed below.
                 model.updateNotificationTitle(item.title, for: id)
@@ -339,9 +339,10 @@ final class NotificationMonitor: ObservableObject {
 
         let title = texts[0]
         let body = texts.dropFirst().joined(separator: " · ")
-        let item = IslandNotification(kind: kind, appName: appName.isEmpty ? "Notification" : appName,
+        var item = IslandNotification(kind: kind, appName: appName.isEmpty ? "Notification" : appName,
                                       bundleID: resolved.bundleID, title: title, body: body,
                                       icon: resolved.icon, canAnswer: accept != nil && decline != nil)
+        item.canReply = isMessage || replyButton != nil
         let handle = BannerHandle(banner: banner, accept: accept, decline: decline, reply: replyButton)
         return (item, handle, "\(appName)|\(title)|\(body)")
     }
@@ -373,7 +374,7 @@ final class NotificationMonitor: ObservableObject {
     /// A new text from chat.db: show it right away (the banner, if Messages
     /// still draws one, and the notification row are matched to it later).
     private func handleText(_ text: IncomingText) {
-        if let id = recentText(text.text) {
+        if let id = recentText(text.text, title: text.sender, thread: text.chatGUID) {
             // Its banner got here first: just give it the chat id.
             model.setReplyTarget(text.chatGUID, for: id)
             return
@@ -388,21 +389,33 @@ final class NotificationMonitor: ObservableObject {
         item.source = "chatdb"
         item.replyTarget = text.chatGUID
         // The banner / notification row for it (if any) only add buttons.
-        recentTexts.append((MessagesChatLookup.normalize(text.text), item.id, Date()))
+        item.canReply = true
+        rememberText(MessagesChatLookup.normalize(text.text), title: title, thread: text.chatGUID, id: item.id)
         AppLog.write("messages: new text (row \(text.rowID))")
         deliver(item, handle: BannerHandle())
     }
 
     /// The island notification already showing this text (from any source).
-    private func recentText(_ body: String) -> UUID? {
+    private func recentText(_ body: String, title: String? = nil, thread: String? = nil) -> UUID? {
         let now = Date()
         recentTexts = recentTexts.filter { now.timeIntervalSince($0.date) < 30 }
         let wanted = MessagesChatLookup.normalize(body)
-        guard !wanted.isEmpty else { return nil }
-        return recentTexts.last { entry in
+        if let thread, !thread.isEmpty, let hit = recentTexts.last(where: { $0.thread == thread }) {
+            return hit.id
+        }
+        if !wanted.isEmpty, let hit = recentTexts.last(where: { entry in
             !entry.text.isEmpty && (entry.text == wanted || wanted.hasSuffix(entry.text)
-                || wanted.hasPrefix(entry.text) || entry.text.hasPrefix(wanted) || wanted.contains(entry.text))
-        }?.id
+                || wanted.hasPrefix(entry.text) || entry.text.hasPrefix(wanted)
+                || wanted.contains(entry.text) || entry.text.contains(wanted))
+        }) { return hit.id }
+        if let title, !title.isEmpty, wanted.isEmpty, let hit = recentTexts.last(where: { $0.title == title }) {
+            return hit.id
+        }
+        return nil
+    }
+
+    private func rememberText(_ text: String, title: String, thread: String, id: UUID) {
+        recentTexts.append((text, title, thread, id, Date()))
     }
 
     private func stopDatabase() {
@@ -423,12 +436,22 @@ final class NotificationMonitor: ObservableObject {
         var item = IslandNotification(kind: kind, appName: resolved.name, bundleID: record.bundleID,
                                       title: title, body: body, icon: resolved.icon)
         item.source = "db"
-        if kind == .message { item.replyTarget = record.thread.isEmpty ? nil : record.thread }
+        if kind == .message {
+            item.replyTarget = record.thread.isEmpty ? nil : record.thread
+            item.canReply = true
+        }
         // A text already shown (from chat.db or its banner): only fill in
         // the name and chat id.
-        if kind == .message, let id = recentText(record.body.isEmpty ? body : record.body) {
+        if kind == .message,
+           let id = recentText(record.body.isEmpty ? body : record.body, title: title, thread: record.thread) {
             if let target = item.replyTarget { model.setReplyTarget(target, for: id) }
             if !record.title.isEmpty { model.updateNotificationTitle(record.title, for: id) }
+            return
+        }
+        // Don't pop a text while Messages is already frontmost (macOS
+        // wouldn't show a banner either). Still recorded above if we had a match.
+        if kind == .message,
+           NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.MobileSMS" {
             return
         }
         // A banner AX already saw for this notification (calls: Accept/Decline).
@@ -484,11 +507,14 @@ final class NotificationMonitor: ObservableObject {
         lookupBodies = lookupBodies.filter { id, _ in model.notification?.id == id }
         lookupBodies[item.id] = original.body
         if item.kind == .message, item.source != "chatdb" {
-            recentTexts.append((MessagesChatLookup.normalize(original.body), item.id, Date()))
+            rememberText(MessagesChatLookup.normalize(original.body), title: original.title,
+                         thread: original.replyTarget ?? "", id: item.id)
         }
+        if handle.reply != nil { item.canReply = true }
         delivered.append((original.title, item.id, item.source, Date()))
         AppLog.write("notifications: \(item.kind) from \(item.appName)")
         model.showNotification(item)
+        LiveNoticeParser.ingest(item)
         if item.kind == .message, item.replyTarget == nil { resolveChat(for: item.id, body: original.body) }
         model.post(LiveActivity(symbol: item.kind == .call ? "phone.fill" : (item.kind == .message ? "message.fill" : "bell.fill"),
                                 tint: item.kind == .call ? .green : .blue,

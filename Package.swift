@@ -18,7 +18,9 @@ let package = Package(
                 .linkedFramework("UserNotifications"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
-                .linkedFramework("CoreGraphics")
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("EventKit"),
+                .linkedFramework("IOBluetooth")
             ]
         )
     ],

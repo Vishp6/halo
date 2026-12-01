@@ -158,8 +158,11 @@ final class MessagesWatcher: @unchecked Sendable {
         }
         guard let db = openDB() else { return }
         defer { sqlite3_close(db) }
-        // Incoming, ordinary messages (no tapbacks or edits) that are new,
-        // unread and recent, so an iCloud sync of old messages never pops.
+        // Incoming ordinary messages from the last 90 s (an iCloud sync of
+        // old messages is ignored by date, not by the read flag: another
+        // device can mark a new text read before we see the row).
+        // associated_message_type: 0 = normal, 3 = a threaded reply (keep),
+        // 2 = sticker / associated, 1000+ / 2000+ = effects and tapbacks.
         let since = Int64((Date().timeIntervalSinceReferenceDate - 90) * 1_000_000_000)
         let sql = """
         SELECT m.ROWID, m.is_from_me, m.item_type, m.associated_message_type, m.is_read, m.date,
@@ -179,10 +182,10 @@ final class MessagesWatcher: @unchecked Sendable {
             let rowID = sqlite3_column_int64(statement, 0)
             lastRowID = max(lastRowID, rowID)
             guard seen.insert(rowID).inserted else { continue }
+            let assoc = sqlite3_column_int64(statement, 3)
             guard sqlite3_column_int64(statement, 1) == 0,          // not from me
                   sqlite3_column_int64(statement, 2) == 0,          // a normal message
-                  sqlite3_column_int64(statement, 3) == 0,          // not a tapback
-                  sqlite3_column_int64(statement, 4) == 0,          // unread
+                  assoc < 1000,                                     // skip tapbacks / effects
                   sqlite3_column_int64(statement, 5) > since,
                   let guidPtr = sqlite3_column_text(statement, 9) else { continue }
             var text = sqlite3_column_text(statement, 6).map { String(cString: $0) }

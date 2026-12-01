@@ -119,6 +119,69 @@ final class SystemControlsService: ObservableObject {
         readBrightness()
     }
 
+    // MARK: Key steps (used when replacing the system HUD)
+
+    private static let normalStep: Float = 1.0 / 16
+    private static let fineStep: Float = 1.0 / 64
+
+    /// Raises or lowers the default output volume (AirPods included). Unmutes
+    /// on volume-up. Returns nil if the device can't be changed, so the key
+    /// can be passed through to macOS.
+    func bumpVolume(up: Bool, fine: Bool) -> (level: Float, muted: Bool)? {
+        if deviceID == 0 { bindDefaultDevice() }
+        guard hasVolume else { return nil }
+        if up, isMuted { setMuted(false) }
+        let step = fine ? Self.fineStep : Self.normalStep
+        let next = min(1, max(0, volume + (up ? step : -step)))
+        if abs(next - volume) > 0.0005 { setVolume(next) }
+        return (volume, isMuted)
+    }
+
+    func toggleMute() -> (level: Float, muted: Bool)? {
+        if deviceID == 0 { bindDefaultDevice() }
+        guard deviceID != 0 else { return nil }
+        setMuted(!isMuted)
+        return (volume, isMuted)
+    }
+
+    func bumpBrightness(up: Bool, fine: Bool) -> Float? {
+        if !hasBrightness, let value = DisplayBrightness.get() {
+            hasBrightness = true
+            brightness = value
+        }
+        guard hasBrightness else { return nil }
+        let step = fine ? Self.fineStep : Self.normalStep
+        let next = min(1, max(0, brightness + (up ? step : -step)))
+        if DisplayBrightness.set(next) {
+            brightness = next
+            syncSlider(\.brightnessSlider, Double(next))
+            return next
+        }
+        return nil
+    }
+
+    func bumpKeyboard(up: Bool, fine: Bool, toggle: Bool = false) -> Float? {
+        if !keyboardChecked {
+            keyboardChecked = true
+            keyboard = KeyboardBacklight()
+        }
+        guard let keyboard, let current = keyboard.get() else { return nil }
+        hasKeyboardBacklight = true
+        let next: Float
+        if toggle {
+            next = current > 0.01 ? 0 : 1
+        } else {
+            let step = fine ? Self.fineStep : Self.normalStep
+            next = min(1, max(0, current + (up ? step : -step)))
+        }
+        if keyboard.set(next) {
+            keyboardBrightness = next
+            syncSlider(\.keyboardSlider, Double(next))
+            return next
+        }
+        return nil
+    }
+
     // MARK: Volume
 
     func setVolume(_ value: Float) {

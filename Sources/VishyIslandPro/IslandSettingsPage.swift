@@ -151,14 +151,31 @@ struct IslandSettingsPage: View {
             toggleRow("Trackpad swipes", "Swipe down to open, up to close, sideways to skip",
                       "hand.draw.fill", .blue, $prefs.gesturesEnabled)
             divider
-            toggleRow("Volume & brightness HUD", "Show levels around the notch instead of macOS's",
+            toggleRow("Volume & brightness HUD", "Show levels around the notch when you change them",
                       "speaker.wave.2.fill", .blue, $prefs.hudsEnabled)
+            divider
+            toggleRow("Replace system HUD", "Hide macOS's own volume, brightness and keyboard-light indicator",
+                      "rectangle.slash", .blue, $prefs.replaceSystemHUD, enabled: prefs.hudsEnabled)
             divider
             toggleRow("Battery in header", "Battery % at the top of the open island",
                       "battery.100percent", .green, $prefs.headerBattery)
             divider
             toggleRow("Launch at login", "Start Vishy Island Pro when you log in",
                       "power", .gray, $prefs.launchAtLogin)
+            divider
+            toggleRow("Standalone circles", "Timer, privacy and live info sit in circles beside the notch",
+                      "circle.grid.2x2.fill", .blue, $prefs.standaloneCircles)
+            divider
+            toggleRow("Context mode", "The island adapts to the app in front (Music, slides, calls…)",
+                      "rectangle.3.group.fill", .blue, $prefs.contextEnabled)
+            if prefs.contextEnabled {
+                ForEach(ContextService.Kind.allCases) { kind in
+                    divider
+                    toggleRow(kind.title, "When \(kind.title) is in front",
+                              kind.symbol, .indigo, prefs.contextKindShown(kind.rawValue),
+                              enabled: true)
+                }
+            }
         case .tabs:
             let tabs = IslandTab.allCases.filter { $0 != .settings }
             ForEach(tabs) { tab in
@@ -193,6 +210,24 @@ struct IslandSettingsPage: View {
             divider
             toggleRow("Timer", "A countdown that lives in the island",
                       "timer", .teal, $prefs.timerEnabled)
+            divider
+            toggleRow("Focus sessions", "A 25-minute Pomodoro that glows and mutes pop-outs",
+                      "moon.fill", .orange, $prefs.focusEnabled)
+            divider
+            toggleRow("Privacy indicators", "Dots when the mic, camera or screen recording is in use",
+                      "record.circle", .orange, $prefs.privacyIndicators)
+            divider
+            toggleRow("Downloads & builds", "Progress circles for downloads, AirDrop and Xcode builds",
+                      "arrow.down.circle.fill", .teal, $prefs.progressIndicators)
+            divider
+            toggleRow("Calendar countdown", "Time to your next event, in a circle beside the notch",
+                      "calendar", .red, $prefs.calendarCountdown)
+            divider
+            toggleRow("Travel, sports & flights", "Lingering circles from ride, score and flight alerts",
+                      "airplane", .teal, $prefs.liveNotices)
+            divider
+            toggleRow("Bluetooth pop-outs", "A brief pop when a device connects; nothing stays on screen",
+                      "antenna.radiowaves.left.and.right", .blue, $prefs.bluetoothPops)
             divider
             toggleRow("Battery", "Battery tab and level", "battery.75percent", .green, $prefs.batteryEnabled)
             divider
@@ -258,6 +293,18 @@ struct IslandSettingsPage: View {
             divider
             staticRow("Full Disk Access", "Notifications and reply targets for texts",
                       "externaldrive.fill", .gray, trailing: AnyView(status(NotificationDatabaseWatcher.canRead())))
+            divider
+            staticRow("Calendar", "Countdown to your next event (only if you grant access)",
+                      "calendar", .red,
+                      trailing: AnyView(Group {
+                          if CalendarService.status() {
+                              status(true)
+                          } else {
+                              PillButton(title: "Grant") {
+                                  CalendarService.shared?.requestAccess { _ in }
+                              }
+                          }
+                      }))
             divider
             staticRow("Messages: Desktop off", "Keeps texts off the side of the screen",
                       "bell.slash.fill", .orange, trailing: AnyView(status(messagesBanners == .granted,

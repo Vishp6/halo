@@ -76,7 +76,9 @@ enum UpdateEngine {
                     last = "HTTP \(http.statusCode) from \(url.host ?? url.path)"
                     continue
                 }
-                return try JSONDecoder().decode(UpdateInfo.self, from: data)
+                let info = try JSONDecoder().decode(UpdateInfo.self, from: data)
+                AppLog.write("update: feed from \(url.host ?? url.absoluteString) \(info.version) (\(info.build ?? 0))")
+                return info
             } catch {
                 last = error.localizedDescription
             }
@@ -321,6 +323,16 @@ final class Updater: ObservableObject {
                 state = .failed(error.localizedDescription)
                 AppLog.write("update: check failed: \(error.localizedDescription)")
                 if userInitiated { alert("Couldn't check for updates", error.localizedDescription) }
+                // A failed launch check used not to be retried until the next
+                // day. Try once more in 15 minutes (repo went public, etc.).
+                if !userInitiated, autoCheck {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 15 * 60) { [weak self] in
+                        MainActor.assumeIsolated {
+                            guard let self, case .failed = self.state else { return }
+                            self.check(userInitiated: false)
+                        }
+                    }
+                }
             }
         }
     }

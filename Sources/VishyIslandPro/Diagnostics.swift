@@ -3,12 +3,16 @@ import AppKit
 /// Tiny append-only log at ~/Library/Logs/VishyIslandPro.log. Only written on
 /// rare events (song change, permission problems), never per frame.
 enum AppLog {
+    private static let lock = NSLock()
+
     static func write(_ message: String) {
         let url = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/VishyIslandPro.log")
         let formatter = ISO8601DateFormatter()
         let line = "\(formatter.string(from: Date())) \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
+        lock.lock()
+        defer { lock.unlock() }
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()
             handle.write(data)

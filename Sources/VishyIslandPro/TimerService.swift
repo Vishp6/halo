@@ -18,9 +18,12 @@ final class TimerService: ObservableObject {
     @Published private(set) var remaining: TimeInterval = 0
     @Published private(set) var total: TimeInterval = 0
     @Published private(set) var lastDuration: TimeInterval = 5 * 60
+    /// A Focus / Pomodoro session: the island glows and notification pop-outs
+    /// are muted until it ends (calls still come through).
+    @Published private(set) var isFocus = false
 
     /// Called with the timer's full length when it reaches zero.
-    var onFinish: (@MainActor (TimeInterval) -> Void)?
+    var onFinish: (@MainActor (_ total: TimeInterval, _ wasFocus: Bool) -> Void)?
 
     private var endDate: Date?
     private var ticker: AnyCancellable?
@@ -35,13 +38,16 @@ final class TimerService: ObservableObject {
         return CGFloat(max(0, min(1, remaining / total)))
     }
 
-    func start(minutes: Int) {
+    func start(minutes: Int, focus: Bool = false) {
         let duration = TimeInterval(max(1, minutes) * 60)
         total = duration
         remaining = duration
         lastDuration = duration
+        isFocus = focus
         run()
     }
+
+    func startFocus(minutes: Int = 25) { start(minutes: minutes, focus: true) }
 
     func toggle() {
         switch state {
@@ -65,6 +71,7 @@ final class TimerService: ObservableObject {
         state = .idle
         remaining = 0
         total = 0
+        isFocus = false
     }
 
     /// Display ticks pause while the screen is locked/asleep; the finish
@@ -134,7 +141,8 @@ final class TimerService: ObservableObject {
 
     private func finish() {
         let finishedTotal = total
+        let wasFocus = isFocus
         reset()
-        onFinish?(finishedTotal)
+        onFinish?(finishedTotal, wasFocus)
     }
 }

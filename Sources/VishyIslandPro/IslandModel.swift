@@ -20,6 +20,7 @@ enum IslandMode: Equatable {
 enum HUDKind: Equatable {
     case volume
     case brightness
+    case keyboard
 }
 
 struct HUDState: Equatable {
@@ -36,6 +37,8 @@ struct HUDState: Equatable {
             return "speaker.wave.3.fill"
         case .brightness:
             return level < 0.5 ? "sun.min.fill" : "sun.max.fill"
+        case .keyboard:
+            return "keyboard.fill"
         }
     }
 }
@@ -109,7 +112,8 @@ struct IslandNotification: Identifiable {
     /// Glow colour (set when it's shown).
     var tint: NSColor?
 
-    var canReply: Bool { kind == .message && bundleID == "com.apple.MobileSMS" }
+    /// True for Messages, or any app whose banner exposed a Reply action.
+    var canReply = false
 }
 
 struct LiveActivity: Identifiable {
@@ -131,7 +135,7 @@ struct IslandGeometry: Equatable {
     var centerX: CGFloat
 
     /// The panel is a fixed, mostly transparent canvas; the pill is drawn inside it.
-    static let panelWidth: CGFloat = 640
+    static let panelWidth: CGFloat = 820
 
     var compactHeight: CGFloat { hasNotch ? notchHeight : 28 }
     /// Gap between the top of the screen and the pill (0 = glued to the notch).
@@ -167,6 +171,13 @@ struct IslandGeometry: Equatable {
         return IslandGeometry(hasNotch: false, notchWidth: 0, notchHeight: 0,
                               screenFrame: frame, centerX: frame.midX)
     }
+}
+
+struct ContextBanner: Equatable {
+    var symbol: String
+    var title: String
+    var subtitle: String
+    var tint: NSColor = .white
 }
 
 @MainActor
@@ -229,6 +240,10 @@ final class IslandModel: ObservableObject {
     }
     @Published private(set) var currentActivity: LiveActivity?
     @Published private(set) var recent: [LiveActivity] = []
+    /// Standalone circles beside the notch (privacy, timer, downloads…).
+    @Published var satellites: [IslandSatellite] = []
+    /// Frontmost-app context (slides, a call, a download…) shown in the compact island.
+    @Published var contextBanner: ContextBanner?
 
     /// Supplied by the app delegate: which tab to open on expand.
     var preferredTab: (@MainActor () -> IslandTab)?
@@ -425,7 +440,7 @@ final class IslandModel: ObservableObject {
         isExpanded = false
     }
 
-    func post(_ activity: LiveActivity, showPop: Bool = true) {
+    func post(_ activity: LiveActivity, showPop: Bool = true, duration: TimeInterval = 3.5) {
         recent.insert(activity, at: 0)
         if recent.count > IslandModel.maxRecent {
             recent.removeLast(recent.count - IslandModel.maxRecent)
@@ -437,7 +452,8 @@ final class IslandModel: ObservableObject {
         let id = activity.id
         dismissTask?.cancel()
         dismissTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            let ns = UInt64(max(0.4, duration) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: ns)
             guard !Task.isCancelled else { return }
             self?.dismissActivity(id)
         }
@@ -448,7 +464,13 @@ final class IslandModel: ObservableObject {
         guard isVisible, !isExpanded else { return }
         let state = HUDState(kind: kind, level: min(1, max(0, level)), muted: muted)
         if hud?.kind != kind {
-            AppLog.write("HUD \(kind == .volume ? "volume" : "brightness") \(Int((state.level * 100).rounded()))%")
+            let name: String
+            switch kind {
+            case .volume: name = "volume"
+            case .brightness: name = "brightness"
+            case .keyboard: name = "keyboard"
+            }
+            AppLog.write("HUD \(name) \(Int((state.level * 100).rounded()))%")
         }
         if hud != state { hud = state }
         hudTask?.cancel()
@@ -471,10 +493,24 @@ final class IslandModel: ObservableObject {
 
     /// Pops a notification from another app. Stays ~5 s (calls ~25 s), and
     /// longer while the pointer is over it.
+    /// When true, app and message pop-outs are held back (Focus session).
+    /// Calls still come through.
+    @Published var notificationsMuted = false
+
     func showNotification(_ item: IslandNotification) {
-        guard isVisible, !isExpanded, cleanRemaining == nil else { return }
+        guard isVisible, cleanRemaining == nil else { return }
         // Don't replace a card someone is reading or typing into.
         if notificationExpanded || isTypingReply { return }
+        if notificationsMuted, item.kind != .call {
+            AppLog.write("notifications: held back (Focus) \(item.appName)")
+            post(LiveActivity(symbol: item.kind == .message ? "message.fill" : "bell.fill",
+                              tint: .orange, title: item.title,
+                              subtitle: item.body.isEmpty ? item.appName : item.body,
+                              artwork: item.icon), showPop: false)
+            return
+        }
+        // A pop-out replaces the open panel (the Dynamic Island behaviour).
+        if isExpanded { isExpanded = false }
         var item = item
         if item.tint == nil { item.tint = NotificationTint.color(for: item) }
         if let tint = item.tint { lastNotificationTint = tint }

@@ -1,6 +1,66 @@
 # Changes
 
+## 1.4 (build 7)
+
+- **Focus / Pomodoro.** A 25-minute Focus session from the Timer tab glows
+  the island orange and mutes message and app pop-outs while it runs
+  (calls still come through). Finished sessions are logged in Recent.
+- **Live activities.** Ride and delivery ETAs, sports scores and flight
+  status parsed from notification text linger as circles beside the notch
+  (up to 30 minutes). A Calendar countdown to your next event (next 12
+  hours) can sit there too — access is requested only from Settings ›
+  Grant, never at launch.
+- **Standalone circles.** Timer, focus, privacy, downloads, calendar and
+  live notices can split into small circles beside the notch, iPhone-style.
+  Turn them off in Settings › Island if you want everything in the pill.
+- **Privacy indicators.** Coloured dots when the microphone (orange),
+  camera (green) or screen recording (purple) is in use, using public
+  CoreAudio / CoreMediaIO / process signals — the camera is never opened
+  just to check, and screen recording is detected without a capture
+  prompt.
+- **Download and build progress.** Rings for Safari / Chrome downloads,
+  AirDrop and an Xcode build in progress.
+- **Bluetooth connect pop-out.** When a device connects, the island shows a
+  brief card — "<name> Connected" and a simple icon — and dismisses after
+  about 2 seconds. Already-connected devices don't pop at launch. There is
+  no standalone Bluetooth circle, no battery readout, and no disconnect
+  alert.
+- **Context mode.** The island adapts to the frontmost app, driven by
+  NSWorkspace activation notifications (no polling while idle). Music or
+  Spotify keeps the usual controls; Keynote or PowerPoint in a slideshow
+  shows the slide count and a presentation timer; Xcode or VS Code shows
+  a focus / build line; Zoom, Teams or FaceTime shows mute state; Safari
+  or Chrome shows download progress. Master toggle plus per-app group
+  on/off in Settings.
+- **Replace system HUD.** A Settings toggle (on by default) intercepts the
+  volume, brightness and keyboard-light keys with a CGEventTap (Accessibility),
+  applies the change (CoreAudio on the default output, including AirPods;
+  DisplayServices brightness; Option+Shift fine steps) and shows only the
+  island HUD. Keys pass through if the tap can't start; a tap disabled by
+  timeout is re-enabled.
+- **Standalone circles sit beside the notch.** Circles (privacy, AirPods
+  battery, downloads, and so on) were being drawn with AppKit screen
+  y-coordinates inside a SwiftUI view, so they appeared at the bottom of the
+  transparent island panel — a small floating icon in the middle of the
+  screen. They now convert to SwiftUI y (down from the top) and sit next to
+  the notch. Already-connected Bluetooth devices no longer pop a "connected"
+  card when the app launches; the headphones circle still appears.
+- **Quick reply for more apps.** The island offers Reply when a banner
+  exposes a Reply action (Instagram, Discord and others, when macOS
+  allows it), not only Messages.
+- **Notification delivery fixes.** The same text is no longer delivered
+  twice (chat.db and the notification database are matched by thread,
+  title and body). Already-read new texts still appear (another device
+  can mark a text read before the watcher sees it). Threaded replies
+  (type 3) are kept; tapbacks and effects (type 1000+) are skipped.
+  Usernoted pops are skipped while Messages is frontmost. A pop-out is
+  no longer dropped just because the island panel is open (the panel
+  collapses and the pop is shown, except over a reply card). The updater
+  retries once after 15 minutes if a silent check fails, so a missed
+  feed no longer waits until the next day or a relaunch.
+
 ## 1.3 (build 6)
+
 
 - **Glowing notification border.** Each pop-out glows in its source's
   colour, like the music glow: Messages and calls green, other apps the

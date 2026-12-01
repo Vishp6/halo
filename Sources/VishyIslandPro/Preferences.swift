@@ -7,6 +7,9 @@ final class Preferences: ObservableObject {
     @Published var hudsEnabled: Bool {
         didSet { Preferences.save(hudsEnabled, "hudsEnabled") }
     }
+    @Published var replaceSystemHUD: Bool {
+        didSet { Preferences.save(replaceSystemHUD, "replaceSystemHUD") }
+    }
     @Published var gesturesEnabled: Bool {
         didSet { Preferences.save(gesturesEnabled, "gesturesEnabled") }
     }
@@ -87,6 +90,24 @@ final class Preferences: ObservableObject {
     @Published var notificationGlowIntensity: Double {
         didSet { UserDefaults.standard.set(notificationGlowIntensity, forKey: "notificationGlowIntensity") }
     }
+    @Published var privacyIndicators: Bool { didSet { Preferences.save(privacyIndicators, "privacyIndicators") } }
+    @Published var standaloneCircles: Bool { didSet { Preferences.save(standaloneCircles, "standaloneCircles") } }
+    @Published var progressIndicators: Bool { didSet { Preferences.save(progressIndicators, "progressIndicators") } }
+    @Published var calendarCountdown: Bool { didSet { Preferences.save(calendarCountdown, "calendarCountdown") } }
+    @Published var liveNotices: Bool { didSet { Preferences.save(liveNotices, "liveNotices") } }
+    @Published var bluetoothPops: Bool { didSet { Preferences.save(bluetoothPops, "bluetoothPops") } }
+    @Published var focusEnabled: Bool { didSet { Preferences.save(focusEnabled, "focusEnabled") } }
+    @Published var contextEnabled: Bool { didSet { Preferences.save(contextEnabled, "contextEnabled") } }
+    @Published var hiddenContextKinds: Set<String> {
+        didSet { UserDefaults.standard.set(Array(hiddenContextKinds), forKey: "hiddenContextKinds") }
+    }
+
+    func contextKindShown(_ kind: String) -> Binding<Bool> {
+        Binding(get: { !self.hiddenContextKinds.contains(kind) },
+                set: { shown in
+                    if shown { self.hiddenContextKinds.remove(kind) } else { self.hiddenContextKinds.insert(kind) }
+                })
+    }
     @Published var launchAtLogin: Bool {
         didSet {
             guard !syncing else { return }
@@ -99,6 +120,7 @@ final class Preferences: ObservableObject {
 
     init() {
         hudsEnabled = Preferences.load("hudsEnabled", default: true)
+        replaceSystemHUD = Preferences.load("replaceSystemHUD", default: true)
         gesturesEnabled = Preferences.load("gesturesEnabled", default: true)
         hoverToExpand = Preferences.load("hoverToExpand", default: false)
         quickAppsEnabled = Preferences.load("quickAppsEnabled", default: true)
@@ -124,6 +146,15 @@ final class Preferences: ObservableObject {
         notificationGlow = Preferences.load("notificationGlow", default: true)
         let intensity = UserDefaults.standard.object(forKey: "notificationGlowIntensity") as? Double ?? 0.75
         notificationGlowIntensity = min(1, max(0.3, intensity))
+        privacyIndicators = Preferences.load("privacyIndicators", default: true)
+        standaloneCircles = Preferences.load("standaloneCircles", default: true)
+        progressIndicators = Preferences.load("progressIndicators", default: true)
+        calendarCountdown = Preferences.load("calendarCountdown", default: true)
+        liveNotices = Preferences.load("liveNotices", default: true)
+        bluetoothPops = Preferences.load("bluetoothPops", default: true)
+        focusEnabled = Preferences.load("focusEnabled", default: true)
+        contextEnabled = Preferences.load("contextEnabled", default: true)
+        hiddenContextKinds = Set(UserDefaults.standard.stringArray(forKey: "hiddenContextKinds") ?? [])
         launchAtLogin = LaunchAtLogin.isEnabled
     }
 
@@ -181,7 +212,11 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Volume and brightness HUDs", isOn: $prefs.hudsEnabled)
-                Text("Shows the level around the notch when you change it. The standard macOS indicator still appears too.")
+                Text("Shows the level around the notch when you change it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Replace system HUD", isOn: $prefs.replaceSystemHUD)
+                Text("Hides macOS's own volume, brightness and keyboard-light indicator so only the island's shows. Needs Accessibility. Keys pass through if the tap can't start.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -248,6 +283,26 @@ struct SettingsView: View {
                 Text("Keeps the last 10 copied texts in memory only. Password-manager copies are skipped.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            Section("Live island") {
+                Toggle("Standalone circles beside the notch", isOn: $prefs.standaloneCircles)
+                Toggle("Focus sessions", isOn: $prefs.focusEnabled)
+                Toggle("Privacy indicators (mic, camera, screen)", isOn: $prefs.privacyIndicators)
+                Toggle("Downloads, AirDrop and build progress", isOn: $prefs.progressIndicators)
+                Toggle("Calendar countdown", isOn: $prefs.calendarCountdown)
+                if !CalendarService.status() {
+                    Button("Grant Calendar access…") {
+                        CalendarService.shared?.requestAccess { _ in }
+                    }
+                }
+                Toggle("Travel, sports and flight notices", isOn: $prefs.liveNotices)
+                Toggle("Brief pop-out when a Bluetooth device connects", isOn: $prefs.bluetoothPops)
+                Toggle("Context mode (adapt to the app in front)", isOn: $prefs.contextEnabled)
+                if prefs.contextEnabled {
+                    ForEach(ContextService.Kind.allCases) { kind in
+                        Toggle(kind.title, isOn: prefs.contextKindShown(kind.rawValue))
+                    }
+                }
             }
             Section("General") {
                 Toggle("Launch at login", isOn: $prefs.launchAtLogin)

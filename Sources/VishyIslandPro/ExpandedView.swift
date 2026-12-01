@@ -537,9 +537,14 @@ struct TimerPage: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    PillButton(title: primaryTitle, symbol: primarySymbol, tint: .orange, highlighted: true) {
+                    PillButton(title: primaryTitle, symbol: primarySymbol, tint: timer.isFocus ? .orange : .orange, highlighted: true) {
                         timer.toggle()
                     }
+                    PillButton(title: "Focus", symbol: "moon.fill", tint: .orange,
+                               highlighted: timer.isFocus) {
+                        timer.startFocus()
+                    }
+                    .help("25-minute Focus session: the island glows and mutes notification pop-outs")
                     PillButton(title: "Reset", symbol: "arrow.counterclockwise") {
                         timer.reset()
                     }

@@ -22,6 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notifications: NotificationMonitor?
     private var cleanKeyboard: CleanKeyboardController?
     private var library: MusicLibraryService?
+    private var privacy: PrivacyService?
+    private var progress: ProgressService?
+    private var calendar: CalendarService?
+    private var liveNotices: LiveNoticeService?
+    private var bluetooth: BluetoothService?
+    private var context: ContextService?
+    private var hudTap: SystemHUDTap?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -39,11 +46,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let prefs = Preferences()
         let notifications = NotificationMonitor(model: model, prefs: prefs)
         let settings = SettingsWindowController(prefs: prefs, clipboard: clipboard, notifications: notifications)
+        let privacy = PrivacyService()
+        let progress = ProgressService()
+        let calendar = CalendarService()
+        let liveNotices = LiveNoticeService()
+        let bluetooth = BluetoothService()
+        let context = ContextService()
+        let hudTap = SystemHUDTap()
+        CalendarService.shared = calendar
+        LiveNoticeParser.sink = { [weak liveNotices] item in liveNotices?.ingest(item) }
+        bluetooth.onConnect = { [weak model, weak prefs] name, symbol in
+            guard prefs?.bluetoothPops == true else { return }
+            model?.post(LiveActivity(symbol: symbol, tint: .blue,
+                                     title: "\(name) Connected", subtitle: ""),
+                        duration: 2)
+        }
 
         // Which tab to show when the island is opened.
         model.preferredTab = { [weak nowPlaying, weak timer] in
-            if let info = nowPlaying?.info, info.isPlaying { return .media }
             if let timer, timer.state != .idle { return .timer }
+            if let info = nowPlaying?.info, info.isPlaying { return .media }
             if nowPlaying?.info != nil { return .media }
             return .battery
         }
@@ -58,15 +80,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ))
         }
 
-        timer.onFinish = { [weak model] total in
+        timer.onFinish = { [weak model] total, wasFocus in
             let label = Format.clock(total)
             model?.post(LiveActivity(
-                symbol: "timer",
+                symbol: wasFocus ? "moon.fill" : "timer",
                 tint: .orange,
-                title: "Timer done",
-                subtitle: "\(label) timer finished"
+                title: wasFocus ? "Focus session done" : "Timer done",
+                subtitle: "\(label) \(wasFocus ? "focus" : "timer") finished"
             ))
-            SystemNotifier.post(title: "Timer done", body: "Your \(label) timer finished.")
+            SystemNotifier.post(title: wasFocus ? "Focus session done" : "Timer done",
+                                body: "Your \(label) \(wasFocus ? "focus session" : "timer") finished.")
             NSSound(named: NSSound.Name("Glass"))?.play()
         }
 
@@ -112,11 +135,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard prefs?.hudsEnabled == true else { return }
             model?.showHUD(.brightness, level: Double(value))
         }
-        prefs.$hudsEnabled
-            .removeDuplicates()
-            .sink { [weak controls] enabled in
-                controls?.setHUDMonitoring(enabled)
+        func applyHUDTap() {
+            let showOurs = prefs.hudsEnabled
+            let replace = prefs.replaceSystemHUD && showOurs
+            controls.setHUDMonitoring(showOurs || prefs.replaceSystemHUD)
+            if replace {
+                hudTap.start(controls: controls, enabled: { prefs.replaceSystemHUD && prefs.hudsEnabled }) { kind, level, muted in
+                    model.showHUD(kind, level: level, muted: muted)
+                }
+            } else {
+                hudTap.stop()
             }
+        }
+        applyHUDTap()
+        prefs.$hudsEnabled
+            .combineLatest(prefs.$replaceSystemHUD)
+            .removeDuplicates(by: ==)
+            .dropFirst()
+            .sink { _ in applyHUDTap() }
             .store(in: &cancellables)
         // Notifications from other apps: (re)pick the source when the
         // per-type switches change.
@@ -187,8 +223,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             clipboard.screenshotsEnabled = prefs.screenshotsInClipboard
             battery.setEnabled(prefs.batteryEnabled || prefs.chargingAlerts)
             if !prefs.timerEnabled && timer.state != .idle { timer.reset() }
+            if !prefs.focusEnabled && timer.isFocus { timer.reset() }
             menuBar.setFeatures(timer: prefs.timerEnabled, cleanKeyboard: prefs.cleanKeyboardEnabled,
                                 hidden: prefs.hiddenMenuItems)
+            if prefs.privacyIndicators { privacy.start() } else { privacy.stop() }
+            if prefs.progressIndicators { progress.start() } else { progress.stop() }
+            if prefs.calendarCountdown { calendar.start() } else { calendar.stop() }
+            if prefs.bluetoothPops { bluetooth.start() } else { bluetooth.stop() }
+            if !prefs.liveNotices { liveNotices.clear() }
+            if prefs.contextEnabled {
+                context.start(enabled: { prefs.contextEnabled },
+                              kindEnabled: { !prefs.hiddenContextKinds.contains($0.rawValue) })
+                context.reapply()
+            } else {
+                context.stop()
+            }
         }
         applyFeatures()
         Publishers.Merge(prefs.objectWillChange.map { _ in () }, clipboard.$isEnabled.map { _ in () })
@@ -238,12 +287,136 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .combineLatest(timer.$state.map { $0 != .idle },
                            battery.$status.map { $0.isLow },
                            prefs.$batteryEnabled)
-            .map { playing, timing, low, batteryOn in playing || timing || (low && batteryOn) }
+            .combineLatest(model.$contextBanner.map { $0 != nil })
+            .map { tuple, hasContext in
+                let (playing, timing, low, batteryOn) = tuple
+                return playing || timing || (low && batteryOn) || hasContext
+            }
             .removeDuplicates()
             .sink { [weak model] live in
                 model?.hasLiveContent = live
             }
             .store(in: &cancellables)
+
+        func updateContextBanner() {
+            guard prefs.contextEnabled, let kind = context.kind else {
+                if model.contextBanner != nil { model.contextBanner = nil }
+                return
+            }
+            var symbol = kind.symbol
+            var title = context.appName ?? kind.title
+            var subtitle = ""
+            var tint = NSColor.white
+            var show = true
+            switch kind {
+            case .music:
+                show = false
+            case .slides:
+                tint = .systemOrange
+                if let n = context.slideNumber, let t = context.slideCount {
+                    title = "\(n) / \(t)"
+                    let sec = Int(context.slideElapsed)
+                    subtitle = String(format: "%d:%02d", sec / 60, sec % 60)
+                } else {
+                    subtitle = "Presentation"
+                }
+            case .code:
+                symbol = "hammer.fill"
+                tint = .systemBlue
+                if let item = progress.satellites.first(where: { $0.kind == .progress }) {
+                    title = item.title
+                    subtitle = item.subtitle
+                } else if timer.state != .idle {
+                    subtitle = Format.countdown(timer.remaining)
+                } else {
+                    subtitle = "Ready"
+                }
+            case .call:
+                if context.callMuted == true {
+                    symbol = "mic.slash.fill"
+                    tint = .systemRed
+                    subtitle = "Muted"
+                } else if context.callMuted == false {
+                    symbol = "mic.fill"
+                    tint = .systemGreen
+                    subtitle = "Mic on"
+                } else {
+                    symbol = "video.fill"
+                    tint = .systemGreen
+                    subtitle = "In a call"
+                }
+            case .browser:
+                if let item = progress.satellites.first(where: { $0.kind == .progress }) {
+                    symbol = "arrow.down.circle.fill"
+                    tint = .systemBlue
+                    title = item.title
+                    subtitle = item.subtitle
+                } else {
+                    show = false
+                }
+            }
+            let banner = show ? ContextBanner(symbol: symbol, title: title, subtitle: subtitle, tint: tint) : nil
+            if model.contextBanner != banner { model.contextBanner = banner }
+        }
+        Publishers.MergeMany(
+            context.objectWillChange.map { _ in () },
+            progress.objectWillChange.map { _ in () },
+            timer.objectWillChange.map { _ in () },
+            prefs.objectWillChange.map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .sink { _ in updateContextBanner() }
+        .store(in: &cancellables)
+        updateContextBanner()
+
+        // Focus mutes message and app pop-outs (calls still come through).
+        timer.$isFocus
+            .combineLatest(timer.$state)
+            .map { $0 && $1 == .running }
+            .removeDuplicates()
+            .sink { [weak model] muted in
+                model?.notificationsMuted = muted
+            }
+            .store(in: &cancellables)
+
+        func refreshSatellites() {
+            guard prefs.standaloneCircles else {
+                if !model.satellites.isEmpty { model.satellites = [] }
+                return
+            }
+            var items: [IslandSatellite] = []
+            if prefs.privacyIndicators { items += privacy.satellites }
+            if prefs.progressIndicators { items += progress.satellites }
+            if prefs.calendarCountdown { items += calendar.satellites }
+            if prefs.liveNotices { items += liveNotices.satellites }
+            if timer.state != .idle, prefs.timerEnabled || (timer.isFocus && prefs.focusEnabled) {
+                items.insert(IslandSatellite(id: "timer",
+                                             kind: timer.isFocus ? .focus : .timer,
+                                             symbol: timer.isFocus ? "moon.fill" : "timer",
+                                             tint: .systemOrange,
+                                             title: timer.isFocus ? "Focus" : "Timer",
+                                             subtitle: Format.countdown(timer.remaining),
+                                             progress: timer.fraction, side: .right), at: 0)
+            }
+            if items.map(\.id) != model.satellites.map(\.id)
+                || items.map(\.subtitle) != model.satellites.map(\.subtitle)
+                || items.map(\.progress) != model.satellites.map(\.progress) {
+                model.satellites = items
+            }
+        }
+        Publishers.MergeMany(
+            privacy.objectWillChange.map { _ in () },
+            progress.objectWillChange.map { _ in () },
+            calendar.objectWillChange.map { _ in () },
+            liveNotices.objectWillChange.map { _ in () },
+            bluetooth.objectWillChange.map { _ in () },
+            timer.objectWillChange.map { _ in () },
+            prefs.objectWillChange.map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .sink { _ in refreshSatellites() }
+        .store(in: &cancellables)
+        refreshSatellites()
 
         // Library tab: load Up Next / playlists when it opens, and refresh
         // Up Next when the song changes while it's open.
@@ -263,6 +436,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak library] _ in library?.refresh() }
             .store(in: &cancellables)
         self.library = library
+        self.privacy = privacy
+        self.progress = progress
+        self.calendar = calendar
+        self.liveNotices = liveNotices
+        self.bluetooth = bluetooth
+        self.context = context
+        self.hudTap = hudTap
 
         // Re-check the screenshot folder setting when the Clipboard tab opens.
         model.$isExpanded
