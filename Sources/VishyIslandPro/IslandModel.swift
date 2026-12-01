@@ -82,10 +82,13 @@ enum IslandNotificationKind: Equatable {
     case app
 }
 
-enum IslandNotificationAction {
+enum IslandNotificationAction: Equatable {
     case open
     case accept
     case decline
+    case dismiss
+    /// Send this text as a reply (Messages).
+    case reply(String)
 }
 
 /// A notification from another app, read from the system banner.
@@ -99,6 +102,12 @@ struct IslandNotification: Identifiable {
     var icon: NSImage?
     var canAnswer = false
     var date = Date()
+    /// Messages: the chat id or handle to reply to (from the usernoted DB).
+    var replyTarget: String?
+    /// Where the item came from ("db" or "ax"), for the log.
+    var source = "ax"
+
+    var canReply: Bool { kind == .message && bundleID == "com.apple.MobileSMS" }
 }
 
 struct LiveActivity: Identifiable {
@@ -175,6 +184,10 @@ final class IslandModel: ObservableObject {
     @Published var hasLiveContent = false
     @Published private(set) var hud: HUDState?
     @Published private(set) var notification: IslandNotification?
+    /// True after pulling the notification down into an interactive card.
+    @Published private(set) var notificationExpanded = false
+    /// True while the reply field has focus or text in it.
+    @Published var isTypingReply = false
     /// Seconds left in Clean Keyboard mode, or nil when it's off.
     @Published var cleanRemaining: Int?
     /// Starts Clean Keyboard (set by AppDelegate).
@@ -197,6 +210,10 @@ final class IslandModel: ObservableObject {
         }
     }
     @Published var cleanKeyboardEnabled = true
+    /// 0 (closed) ... 1 (open) while a two-finger swipe is dragging the
+    /// island; nil otherwise. The island's size, corners and content follow it.
+    @Published private(set) var dragProgress: CGFloat?
+    @Published var headerBattery = true
 
     var visibleTabs: [IslandTab] {
         IslandTab.allCases.filter { tab in
@@ -223,6 +240,15 @@ final class IslandModel: ObservableObject {
         } else {
             isVisible = defaults.bool(forKey: IslandModel.visibleKey)
         }
+    }
+
+    /// What the island shows when it isn't expanded (the other end of a drag).
+    var collapsedMode: IslandMode {
+        if cleanRemaining != nil { return .cleaning }
+        if notification != nil { return .notification }
+        if hud != nil { return .hud }
+        if currentActivity != nil { return .activity }
+        return hasLiveContent ? .compact : .idle
     }
 
     var mode: IslandMode {
@@ -290,6 +316,10 @@ final class IslandModel: ObservableObject {
         case .activity:
             return CGSize(width: max(compactWidth + 40, 380), height: g.compactHeight + 58)
         case .notification:
+            if notificationExpanded {
+                let tall = notification?.canReply == true ? 190.0 : 168.0
+                return CGSize(width: max(compactWidth + 80, 460), height: g.compactHeight + tall)
+            }
             let tall = notification?.kind == .call ? 84.0 : 74.0
             return CGSize(width: max(compactWidth + 60, 420), height: g.compactHeight + tall)
         case .expanded:
@@ -297,10 +327,60 @@ final class IslandModel: ObservableObject {
         }
     }
 
+    // MARK: Interactive swipe
+
+    private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+
+    /// The size on screen right now: the mode's size, or in between while dragging.
+    var displayedSize: CGSize {
+        guard let p = dragProgress else { return size(for: mode) }
+        let a = size(for: collapsedMode), b = size(for: .expanded)
+        return CGSize(width: IslandModel.lerp(a.width, b.width, p), height: IslandModel.lerp(a.height, b.height, p))
+    }
+
+    var displayedRadii: (top: CGFloat, bottom: CGFloat) {
+        guard let p = dragProgress else { return radii(for: mode) }
+        let a = radii(for: collapsedMode), b = radii(for: .expanded)
+        return (IslandModel.lerp(a.top, b.top, p), IslandModel.lerp(a.bottom, b.bottom, p))
+    }
+
+    /// A vertical two-finger swipe started on the island.
+    func beginDrag() {
+        guard cleanRemaining == nil, dragProgress == nil else { return }
+        if !isExpanded {
+            if let tab = preferredTab?() { selectedTab = tab }
+            if !visibleTabs.contains(selectedTab) { selectedTab = visibleTabs.first ?? .settings }
+        }
+        dragProgress = isExpanded ? 1 : 0
+    }
+
+    /// Follows the fingers (no animation: it tracks every scroll event).
+    func updateDrag(_ progress: CGFloat) {
+        guard dragProgress != nil else { return }
+        let clamped = min(1, max(0, progress))
+        if dragProgress != clamped { dragProgress = clamped }
+    }
+
+    /// Fingers lifted: snap open or closed by position and speed
+    /// (velocity in progress units per second, positive = opening).
+    func endDrag(velocity: CGFloat) {
+        guard let p = dragProgress else { return }
+        let open: Bool
+        if velocity > 2.5 { open = true } else if velocity < -2.5 { open = false } else { open = p >= 0.5 }
+        withAnimation(.spring(response: 0.42, dampingFraction: open ? 0.74 : 0.86)) {
+            dragProgress = nil
+            if open {
+                if !isExpanded { expand() }
+            } else if isExpanded {
+                collapse()
+            }
+        }
+    }
+
     /// The pill's current rectangle in screen coordinates (used for hit testing).
     func pillScreenRect() -> CGRect {
         let g = geometry
-        let s = size(for: mode)
+        let s = displayedSize
         return CGRect(x: g.centerX - s.width / 2,
                       y: g.screenFrame.maxY - g.topOffset - s.height,
                       width: s.width,
@@ -322,11 +402,18 @@ final class IslandModel: ObservableObject {
         hud = nil
         notificationTask?.cancel()
         notification = nil
+        notificationExpanded = false
+        isTypingReply = false
         currentActivity = nil
         isExpanded = true
     }
 
     func collapse() {
+        if !isExpanded, notification != nil {
+            // Esc / swipe up on a notification: close the card, then the banner.
+            if notificationExpanded { collapseNotificationCard() } else { dismissNotification() }
+            return
+        }
         guard isExpanded else { return }
         isExpanded = false
     }
@@ -375,33 +462,72 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    /// Pops a notification from another app. Stays ~4 s (calls ~25 s), and
+    /// Pops a notification from another app. Stays ~5 s (calls ~25 s), and
     /// longer while the pointer is over it.
     func showNotification(_ item: IslandNotification) {
         guard isVisible, !isExpanded, cleanRemaining == nil else { return }
+        // Don't replace a card someone is reading or typing into.
+        if notificationExpanded || isTypingReply { return }
         notification = item
+        notificationExpanded = false
         hud = nil
+        scheduleNotificationDismiss()
+    }
+
+    /// Auto-dismiss after ~5 s (calls ~25 s). Paused while hovering, while the
+    /// card is pulled down, and while typing a reply.
+    private func scheduleNotificationDismiss() {
+        guard let item = notification else { return }
         let id = item.id
-        let seconds: UInt64 = item.kind == .call ? 25 : 4
+        let seconds: UInt64 = item.kind == .call ? 25 : 5
         notificationTask?.cancel()
         notificationTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-            while let self, !Task.isCancelled, self.isHovering {
+            while let self, !Task.isCancelled,
+                  self.isHovering || self.notificationExpanded || self.isTypingReply {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
             guard !Task.isCancelled, self?.notification?.id == id else { return }
-            self?.notification = nil
+            self?.dismissNotification()
         }
+    }
+
+    /// The database row for a notification shown from its banner arrived:
+    /// keep its chat id so replies can go straight to Messages.
+    func setReplyTarget(_ target: String, for id: UUID) {
+        guard notification?.id == id else { return }
+        notification?.replyTarget = target
+    }
+
+    /// Swipe down on a notification: open it into the interactive card.
+    func expandNotificationCard() {
+        guard notification != nil, !notificationExpanded else { return }
+        notificationExpanded = true
+        AppLog.write("Notification card expanded")
+    }
+
+    /// Swipe up / Esc on the card: back to the small banner, which then times out.
+    func collapseNotificationCard() {
+        guard notificationExpanded else { return }
+        notificationExpanded = false
+        isTypingReply = false
+        scheduleNotificationDismiss()
     }
 
     func dismissNotification() {
         notificationTask?.cancel()
         notification = nil
+        notificationExpanded = false
+        isTypingReply = false
     }
 
     func performNotificationAction(_ action: IslandNotificationAction) {
         guard let item = notification else { return }
         dismissNotification()
+        if action == .dismiss {
+            onNotificationAction?(item, .dismiss)
+            return
+        }
         onNotificationAction?(item, action)
     }
 

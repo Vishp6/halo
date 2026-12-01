@@ -21,9 +21,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1</string>
+    <string>1.3</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSApplicationCategoryType</key>
@@ -39,6 +39,6 @@
     <key>NSDesktopFolderUsageDescription</key>
     <string>Vishy Island Pro watches your screenshot folder so new screenshots show up in the Clipboard tab.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Vishy Island Pro reads the current song from Music and Spotify and sends play, pause, skip and seek commands to them.</string>
+    <string>Vishy Island Pro reads the current song from Music and Spotify and sends play, pause, skip and seek commands to them, and sends the replies you type in the island to Messages.</string>
 </dict>
 </plist>

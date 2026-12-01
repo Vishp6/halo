@@ -50,6 +50,20 @@ final class Preferences: ObservableObject {
     @Published var recentEnabled: Bool {
         didSet { Preferences.save(recentEnabled, "recentEnabled") }
     }
+    // Tabs & menus: what's shown, separate from whether a feature runs.
+    /// Island tabs hidden from the tab column (raw values of IslandTab).
+    @Published var hiddenTabNames: Set<String> {
+        didSet { UserDefaults.standard.set(Array(hiddenTabNames).sorted(), forKey: "hiddenTabNames") }
+    }
+    /// Menu-bar items hidden: "open", "toggle", "timer", "clean".
+    @Published var hiddenMenuItems: Set<String> {
+        didSet { UserDefaults.standard.set(Array(hiddenMenuItems).sorted(), forKey: "hiddenMenuItems") }
+    }
+    /// Battery % in the expanded island's header row.
+    @Published var headerBattery: Bool {
+        didSet { Preferences.save(headerBattery, "headerBattery") }
+    }
+
     // Notifications from other apps
     @Published var notifyMessages: Bool {
         didSet { Preferences.save(notifyMessages, "notifyMessages") }
@@ -92,11 +106,14 @@ final class Preferences: ObservableObject {
         timerEnabled = Preferences.load("timerEnabled", default: true)
         controlsEnabled = Preferences.load("controlsEnabled", default: true)
         recentEnabled = Preferences.load("recentEnabled", default: true)
+        hiddenTabNames = Set(UserDefaults.standard.stringArray(forKey: "hiddenTabNames") ?? [])
+        hiddenMenuItems = Set(UserDefaults.standard.stringArray(forKey: "hiddenMenuItems") ?? [])
+        headerBattery = Preferences.load("headerBattery", default: true)
         notifyMessages = Preferences.load("notifyMessages", default: true)
         notifyCalls = Preferences.load("notifyCalls", default: true)
         notifyApps = Preferences.load("notifyApps", default: true)
         notificationPreviews = Preferences.load("notificationPreviews", default: true)
-        hideSystemBanners = Preferences.load("hideSystemBanners", default: false)
+        hideSystemBanners = Preferences.load("hideSystemBanners", default: true)
         launchAtLogin = LaunchAtLogin.isEnabled
     }
 
@@ -107,6 +124,26 @@ final class Preferences: ObservableObject {
         syncing = true
         launchAtLogin = actual
         syncing = false
+    }
+
+    static let menuItems: [(id: String, title: String)] = [
+        ("toggle", "Hide / Show Island"), ("open", "Open Island"),
+        ("timer", "Start Timer"), ("clean", "Clean Keyboard"),
+    ]
+
+    func tabShown(_ tab: IslandTab) -> Binding<Bool> {
+        Binding(get: { !self.hiddenTabNames.contains(tab.rawValue) },
+                set: { shown in
+                    guard tab != .settings else { return }
+                    if shown { self.hiddenTabNames.remove(tab.rawValue) } else { self.hiddenTabNames.insert(tab.rawValue) }
+                })
+    }
+
+    func menuItemShown(_ id: String) -> Binding<Bool> {
+        Binding(get: { !self.hiddenMenuItems.contains(id) },
+                set: { shown in
+                    if shown { self.hiddenMenuItems.remove(id) } else { self.hiddenMenuItems.insert(id) }
+                })
     }
 
     private static func load(_ key: String, default value: Bool) -> Bool {
@@ -143,26 +180,55 @@ struct SettingsView: View {
                 Toggle("Calls (FaceTime and iPhone)", isOn: $prefs.notifyCalls)
                 Toggle("Other apps (Mail, Discord, Instagram...)", isOn: $prefs.notifyApps)
                 Toggle("Show message previews", isOn: $prefs.notificationPreviews)
-                Toggle("Hide the macOS banner after the island shows it", isOn: $prefs.hideSystemBanners)
+                Toggle("Close any macOS banner that still appears", isOn: $prefs.hideSystemBanners)
                 HStack {
-                    Label(notifications.accessibilityGranted ? "Accessibility: allowed" : "Accessibility: not allowed",
-                          systemImage: notifications.accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.circle")
-                    Spacer()
-                    if !notifications.accessibilityGranted {
-                        Button("Allow…") { notifications.requestAccessibility() }
-                    }
-                }
-                HStack {
-                    Label(notifications.fullDiskAccess ? "Full Disk Access (backup): allowed" : "Full Disk Access (backup): not allowed",
-                          systemImage: notifications.fullDiskAccess ? "checkmark.circle.fill" : "circle")
+                    Label(notifications.fullDiskAccess ? "Full Disk Access: allowed" : "Full Disk Access: not allowed",
+                          systemImage: notifications.fullDiskAccess ? "checkmark.circle.fill" : "exclamationmark.circle")
                     Spacer()
                     if !notifications.fullDiskAccess {
                         Button("Open Settings") { notifications.openFullDiskAccess() }
                     }
                 }
-                Text("The island reads the macOS notification banners with Accessibility permission (turn on Vishy Island Pro in Privacy & Security > Accessibility). Full Disk Access is only a backup and can't answer calls. Reading now: \(notifications.source.rawValue). Nothing is stored or sent anywhere.")
+                HStack {
+                    Label(notifications.accessibilityGranted ? "Accessibility: allowed" : "Accessibility: not allowed",
+                          systemImage: notifications.accessibilityGranted ? "checkmark.circle.fill" : "circle")
+                    Spacer()
+                    if !notifications.accessibilityGranted {
+                        Button("Allow…") { notifications.requestAccessibility() }
+                    }
+                }
+                Text("Reading now: \(notifications.source.rawValue).")
+                    .font(.caption.weight(.semibold))
+                Text("""
+                To get notifications only in the island: allow Full Disk Access (the island then reads \
+                notifications straight from macOS's notification database, even when no banner is shown), \
+                then in System Settings > Notifications set each app's alert style to None — keep \
+                "Allow notifications" and "Show in Notification Center" on. Accessibility adds Accept/Decline \
+                for calls, the banner Reply button, and closes banners that still show (instantly — but macOS \
+                draws a banner before any app can close it, so it may flash for a split second; only alert \
+                style None stops that). Swipe down on a \
+                notification in the island for the full text and a reply field (Messages asks once to let \
+                Vishy Island Pro control it). Nothing is stored or sent anywhere.
+                """)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Button("Open Notifications settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+            Section("Tabs & menus") {
+                Text("Hide tabs you don't use; the feature keeps working (turn features off in the island's Settings tab). Settings can't be hidden, and Settings… and Quit always stay in the menu-bar menu.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(IslandTab.allCases.filter { $0 != .settings }) { tab in
+                    Toggle("\(tab.title) tab", isOn: prefs.tabShown(tab))
+                }
+                Toggle("Battery in the island header", isOn: $prefs.headerBattery)
+                ForEach(Preferences.menuItems, id: \.id) { item in
+                    Toggle("Menu bar: \(item.title)", isOn: prefs.menuItemShown(item.id))
+                }
             }
             Section("Tabs") {
                 Toggle("Quick Apps", isOn: $prefs.quickAppsEnabled)
@@ -173,6 +239,12 @@ struct SettingsView: View {
             }
             Section("General") {
                 Toggle("Launch at login", isOn: $prefs.launchAtLogin)
+                Button("Permissions Setup…") {
+                    NotificationCenter.default.post(name: .showPermissionsSetup, object: nil)
+                }
+            }
+            Section("Updates") {
+                UpdatesRow(updater: Updater.shared)
             }
         }
         .formStyle(.grouped)
@@ -213,5 +285,26 @@ final class SettingsWindowController {
             NSApp.activate(ignoringOtherApps: true)
         }
         window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// "Check for updates daily" plus status and Check / Install buttons.
+@MainActor
+struct UpdatesRow: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        Toggle("Check for updates daily", isOn: $updater.autoCheck)
+        HStack {
+            Text(updater.statusText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if updater.available != nil {
+                Button("Install and Restart") { updater.install() }
+            } else {
+                Button("Check Now") { updater.check(userInitiated: true) }
+            }
+        }
     }
 }

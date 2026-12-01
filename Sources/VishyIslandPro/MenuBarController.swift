@@ -12,6 +12,7 @@ final class MenuBarController: NSObject {
     private let pauseItem: NSMenuItem
     private let resetItem: NSMenuItem
     private let timerParent = NSMenuItem(title: "Start Timer", action: nil, keyEquivalent: "")
+    private let expandItem = NSMenuItem(title: "Open Island", action: #selector(MenuBarController.openIsland), keyEquivalent: "")
     private let cleanItem = NSMenuItem(title: "Clean Keyboard (1 min)", action: #selector(MenuBarController.cleanKeyboard), keyEquivalent: "")
     private var cancellables = Set<AnyCancellable>()
 
@@ -39,7 +40,6 @@ final class MenuBarController: NSObject {
         toggleItem.target = self
         menu.addItem(toggleItem)
 
-        let expandItem = NSMenuItem(title: "Open Island", action: #selector(MenuBarController.openIsland), keyEquivalent: "")
         expandItem.target = self
         menu.addItem(expandItem)
 
@@ -71,6 +71,14 @@ final class MenuBarController: NSObject {
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(MenuBarController.openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
+
+        let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(MenuBarController.checkUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
+        let setupItem = NSMenuItem(title: "Permissions Setup…", action: #selector(MenuBarController.openSetup), keyEquivalent: "")
+        setupItem.target = self
+        menu.addItem(setupItem)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -132,13 +140,24 @@ final class MenuBarController: NSObject {
     }
 
     /// Hides menu items for features turned off in Settings.
-    func setFeatures(timer timerOn: Bool, cleanKeyboard cleanOn: Bool) {
-        timerParent.isHidden = !timerOn
-        cleanItem.isHidden = !cleanOn
+    /// Settings… and Quit are never hidden, so Settings is always reachable.
+    func setFeatures(timer timerOn: Bool, cleanKeyboard cleanOn: Bool, hidden: Set<String> = []) {
+        timerParent.isHidden = !timerOn || hidden.contains("timer")
+        cleanItem.isHidden = !cleanOn || hidden.contains("clean")
+        toggleItem.isHidden = hidden.contains("toggle")
+        expandItem.isHidden = hidden.contains("open")
     }
 
     @objc private func cleanKeyboard() {
         model.onCleanKeyboard?()
+    }
+
+    @objc private func checkUpdates() {
+        Updater.shared.check(userInitiated: true)
+    }
+
+    @objc private func openSetup() {
+        NotificationCenter.default.post(name: .showPermissionsSetup, object: nil)
     }
 
     @objc private func openSettings() {

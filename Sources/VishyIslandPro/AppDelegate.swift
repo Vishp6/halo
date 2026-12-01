@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBar: MenuBarController?
     private var prefs: Preferences?
     private var settings: SettingsWindowController?
+    private let setup = PermissionsSetupController()
     private var mediaKeyMonitor: Any?
     private var notifications: NotificationMonitor?
     private var cleanKeyboard: CleanKeyboardController?
@@ -170,7 +171,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !prefs.controlsEnabled { hidden.insert(.controls) }
             if !prefs.batteryEnabled { hidden.insert(.battery) }
             if !prefs.recentEnabled { hidden.insert(.recent) }
+            // Tabs & menus: tabs hidden by choice (Settings always stays).
+            for name in prefs.hiddenTabNames {
+                if let tab = IslandTab(rawValue: name), tab != .settings { hidden.insert(tab) }
+            }
             if model.hiddenTabs != hidden { model.hiddenTabs = hidden }
+            if model.headerBattery != prefs.headerBattery { model.headerBattery = prefs.headerBattery }
             if model.cleanKeyboardEnabled != prefs.cleanKeyboardEnabled {
                 model.cleanKeyboardEnabled = prefs.cleanKeyboardEnabled
             }
@@ -181,7 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             clipboard.screenshotsEnabled = prefs.screenshotsInClipboard
             battery.setEnabled(prefs.batteryEnabled || prefs.chargingAlerts)
             if !prefs.timerEnabled && timer.state != .idle { timer.reset() }
-            menuBar.setFeatures(timer: prefs.timerEnabled, cleanKeyboard: prefs.cleanKeyboardEnabled)
+            menuBar.setFeatures(timer: prefs.timerEnabled, cleanKeyboard: prefs.cleanKeyboardEnabled,
+                                hidden: prefs.hiddenMenuItems)
         }
         applyFeatures()
         Publishers.Merge(prefs.objectWillChange.map { _ in () }, clipboard.$isEnabled.map { _ in () })
@@ -290,6 +297,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.menuBar = menuBar
         self.prefs = prefs
         self.settings = settings
+
+        // First-launch permissions window (also when something is missing).
+        setup.center.onChange = { [weak notifications] in notifications?.reconfigure() }
+        NotificationCenter.default.addObserver(forName: .showPermissionsSetup, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setup.show() }
+        }
+        setup.showIfNeeded()
+        Updater.shared.start()
         self.notifications = notifications
         self.cleanKeyboard = cleanKeyboard
     }

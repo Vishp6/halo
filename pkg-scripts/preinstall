@@ -1,0 +1,6 @@
+#!/bin/bash
+# Quit a running copy so its bundle can be replaced.
+pkill -x VishyIslandPro 2>/dev/null
+for i in $(seq 1 30); do pgrep -x VishyIslandPro >/dev/null || break; sleep 0.1; done
+pkill -9 -x VishyIslandPro 2>/dev/null
+exit 0

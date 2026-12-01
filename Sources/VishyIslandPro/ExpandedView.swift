@@ -42,6 +42,7 @@ struct ExpandedView: View {
             .padding(.top, 8)
             .padding(.bottom, 14)
             .animation(.spring(response: 0.34, dampingFraction: 0.86), value: model.selectedTab)
+            .animation(.spring(response: 0.36, dampingFraction: 0.82), value: model.visibleTabs)
         }
         .padding(.horizontal, inset + 16)
         .foregroundStyle(Color.white)
@@ -62,7 +63,7 @@ struct ExpandedView: View {
                 .foregroundStyle(Color.white.opacity(0.7))
                 .lineLimit(1)
             Spacer(minLength: geometry.centerGap + 8)
-            if battery.status.hasBattery && !model.hiddenTabs.contains(.battery) {
+            if battery.status.hasBattery && model.headerBattery {
                 Text("\(battery.status.percent)%")
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(battery.status.tint)
@@ -71,8 +72,17 @@ struct ExpandedView: View {
         }
     }
 
+    /// Tab buttons grow when fewer tabs are shown, so the column always
+    /// fills the panel's height.
+    private var tabHeight: CGFloat {
+        let count = CGFloat(max(1, model.visibleTabs.count))
+        let available = model.size(for: .expanded).height - geometry.compactHeight - 22
+        return min(28, max(15, available / count - 2))
+    }
+
     private var tabBar: some View {
-        VStack(spacing: 2) {
+        let height = tabHeight
+        return VStack(spacing: 2) {
             ForEach(model.visibleTabs) { tab in
                 let selected = model.selectedTab == tab
                 Button {
@@ -85,10 +95,10 @@ struct ExpandedView: View {
                                 .matchedGeometryEffect(id: "tabHighlight", in: namespace)
                         }
                         Image(systemName: tab.symbol)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: height > 20 ? 13 : 11, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(selected ? 1 : 0.5))
                     }
-                    .frame(width: 28, height: 15)
+                    .frame(width: 28, height: height)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())

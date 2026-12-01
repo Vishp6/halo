@@ -45,8 +45,20 @@ if [[ -f Resources/AppIcon.icns ]]; then
   cp Resources/AppIcon.icns "$BUNDLE/Contents/Resources/AppIcon.icns"
 fi
 
-echo "==> Ad-hoc signing..."
-codesign --force --deep -s - "$BUNDLE"
+# A stable self-signed identity (kept outside the repo) keeps macOS
+# permissions (Accessibility, Full Disk Access, Automation) across rebuilds;
+# ad-hoc signatures change every build. Set SIGN_KEYCHAIN/SIGN_ID to override.
+SIGN_DIR="$HOME/Library/Application Support/VishyIslandPro-signing"
+SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-$SIGN_DIR/vip-signing.keychain-db}"
+SIGN_ID="${SIGN_ID:-Vishy Island Pro Local Signing}"
+if [[ -f "$SIGN_KEYCHAIN" && -f "$SIGN_DIR/pass" ]] \
+   && security unlock-keychain -p "$(cat "$SIGN_DIR/pass")" "$SIGN_KEYCHAIN" 2>/dev/null \
+   && codesign --force --deep --keychain "$SIGN_KEYCHAIN" -s "$SIGN_ID" "$BUNDLE" 2>/dev/null; then
+  echo "==> Signed with stable local identity ($SIGN_ID)"
+else
+  echo "==> Ad-hoc signing (permissions reset on every rebuild)..."
+  codesign --force --deep -s - "$BUNDLE"
+fi
 
 TARGET="$PWD/$BUNDLE"
 if [[ $INSTALL -eq 1 ]]; then

@@ -261,23 +261,34 @@ struct CleanOverlayView: View {
         ZStack {
             Color.black.opacity(0.78)
             if showsRing {
-                VStack(spacing: 26) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "keyboard")
-                            .font(.system(size: 34, weight: .semibold))
-                        Text("Cleaning mode")
-                            .font(.system(size: 30, weight: .bold))
-                        Text("Keyboard and trackpad clicks are blocked. Unlocks by itself in \(Format.clock(TimeInterval(controller.remaining))).")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Color.white.opacity(0.7))
+                // The ring sits exactly in the middle of the screen: the event
+                // tap lets clicks through only around the screen's center
+                // (ringCenter), so the texts are overlays that don't move it.
+                ring
+                    .overlay(alignment: .top) {
+                        VStack(spacing: 8) {
+                            Image(systemName: "keyboard")
+                                .font(.system(size: 34, weight: .semibold))
+                            Text("Cleaning mode")
+                                .font(.system(size: 30, weight: .bold))
+                            Text("Keyboard and trackpad clicks are blocked. Unlocks by itself in \(Format.clock(TimeInterval(controller.remaining))).")
+                                .font(.system(size: 15))
+                                .foregroundStyle(Color.white.opacity(0.7))
+                        }
+                        .frame(width: 640)
+                        .fixedSize()
+                        .alignmentGuide(.top) { $0[.bottom] + 26 }
                     }
-                    ring
-                    Text("Press and hold the ring for 1.5 seconds to unlock")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.55))
-                }
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color.white)
+                    .overlay(alignment: .bottom) {
+                        Text("Press and hold the ring for 1.5 seconds to unlock")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                            .frame(width: 640)
+                            .fixedSize()
+                            .alignmentGuide(.bottom) { $0[.top] - 26 }
+                    }
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.white)
             }
         }
         .ignoresSafeArea()

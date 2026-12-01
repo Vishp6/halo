@@ -45,6 +45,19 @@ final class IslandWindowController {
     private var hoverCollapseTask: Task<Void, Never>?
     private var expandedByHover = false
     private var swipe = SwipeTracker()
+    // Interactive vertical swipe (the island follows the fingers).
+    private enum DragAxis { case vertical, horizontal }
+    private var dragAxis: DragAxis?
+    private var dragAccum = CGSize.zero
+    private var dragging = false
+    private var dragStart: CGFloat = 0
+    private var dragSamples: [(time: TimeInterval, dy: CGFloat)] = []
+    private var dragEligible = true
+    /// Snaps the drag if the scroll stream stops without an "ended" event
+    /// (e.g. the pointer left the island mid-swipe).
+    private var dragWatchdog: Task<Void, Never>?
+    /// Finger travel (points) for a full open/close.
+    private static let dragDistance: CGFloat = 150
     private var cancellables = Set<AnyCancellable>()
     /// Short-lived poll that only runs while the pointer is over the pill,
     /// so we notice when it leaves even if no global event arrives.
@@ -209,12 +222,13 @@ final class IslandWindowController {
         // Two-finger trackpad swipes over the island. Scroll events only reach
         // the panel while the pointer is over the pill, so this is idle otherwise.
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
-            if let self, event.window === self.panel {
-                MainActor.assumeIsolated {
-                    self.handleScroll(event)
-                }
+            guard let self, event.window === self.panel else { return event }
+            // While a swipe is moving the island, the lists inside it don't scroll.
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                self.handleScroll(event)
+                return self.dragging
             }
-            return event
+            return consumed ? nil : event
         }) {
             monitors.append(monitor)
         }
@@ -230,11 +244,16 @@ final class IslandWindowController {
             monitors.append(monitor)
         }
 
-        // A click anywhere else (in another app) collapses the island.
+        // A click anywhere else (in another app) collapses the island. A
+        // notification card folds back into its banner (which then times out).
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             guard let self else { return }
             Task { @MainActor in
-                self.model.collapse()
+                if self.model.isExpanded {
+                    self.model.collapse()
+                } else if self.model.notificationExpanded {
+                    self.model.collapseNotificationCard()
+                }
             }
         }) {
             monitors.append(monitor)
@@ -254,8 +273,11 @@ final class IslandWindowController {
     }
 
     private func collapseIfClickOutside() {
-        if !model.pillScreenRect().insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) {
+        guard !model.pillScreenRect().insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) else { return }
+        if model.isExpanded {
             model.collapse()
+        } else if model.notificationExpanded {
+            model.collapseNotificationCard()
         }
     }
 
@@ -296,12 +318,16 @@ final class IslandWindowController {
         if inside {
             hoverCollapseTask?.cancel()
             hoverCollapseTask = nil
-            guard !model.isExpanded, hoverExpandTask == nil else { return }
+            // Hovering a notification keeps it up; it doesn't open the panel.
+            // A swipe in progress decides on its own.
+            guard !model.isExpanded, model.notification == nil, model.dragProgress == nil,
+                  hoverExpandTask == nil else { return }
             hoverExpandTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 guard let self, !Task.isCancelled else { return }
                 self.hoverExpandTask = nil
-                if self.model.isHovering && !self.model.isExpanded {
+                if self.model.isHovering && !self.model.isExpanded && self.model.notification == nil
+                    && self.model.dragProgress == nil {
                     self.model.expand()
                     self.expandedByHover = true
                 }
@@ -314,7 +340,7 @@ final class IslandWindowController {
                 try? await Task.sleep(nanoseconds: 450_000_000)
                 guard let self, !Task.isCancelled else { return }
                 self.hoverCollapseTask = nil
-                if !self.model.isHovering && self.expandedByHover {
+                if !self.model.isHovering && self.expandedByHover && self.model.dragProgress == nil {
                     self.model.collapse()
                 }
             }
@@ -324,30 +350,119 @@ final class IslandWindowController {
     // MARK: Swipes
 
     private func handleScroll(_ event: NSEvent) {
-        guard prefs.gesturesEnabled, event.hasPreciseScrollingDeltas else { return }
-        // While open, scrolling belongs to the page (lists, search results...).
-        // Swipes only count on the top header strip beside the notch, so
-        // reaching the end of a list can never close the island.
-        if model.isExpanded {
-            let rect = model.pillScreenRect()
-            let headerBottom = rect.maxY - model.geometry.compactHeight
-            guard NSEvent.mouseLocation.y >= headerBottom else {
-                swipe.reset()
-                return
+        guard event.hasPreciseScrollingDeltas else { return }
+        // A notification: pull down to open the card, swipe up to close it.
+        // Works even with the other gestures turned off. Inside the open card
+        // only the header strip counts, so scrolling a long message is safe.
+        if !model.isExpanded, model.notification != nil {
+            if model.notificationExpanded {
+                let rect = model.pillScreenRect()
+                guard NSEvent.mouseLocation.y >= rect.maxY - model.geometry.compactHeight - 44 else {
+                    swipe.reset()
+                    return
+                }
+            }
+            guard let direction = swipe.feed(event, allowVertical: true) else { return }
+            AppLog.write("swipe \(direction) on notification")
+            switch direction {
+            case .down: model.expandNotificationCard()
+            case .up: model.collapse()
+            case .left, .right: break
+            }
+            return
+        }
+        guard prefs.gesturesEnabled else {
+            if dragging { finishDrag() }
+            return
+        }
+        // Momentum (after the fingers lift) never moves the island.
+        guard event.momentumPhase.isEmpty else { return }
+        let phase = event.phase
+        if phase.contains(.mayBegin) || phase.contains(.began) {
+            if dragging { finishDrag() }
+            dragAxis = nil
+            dragAccum = .zero
+            dragSamples = []
+            // While open, scrolling belongs to the page (lists, search
+            // results...). Open/close swipes only start on the top header
+            // strip beside the notch, so reaching the end of a list can never
+            // close the island.
+            dragEligible = !model.isExpanded || inHeaderStrip()
+        }
+        if model.isExpanded && !dragEligible && !dragging {
+            swipe.reset()
+            return
+        }
+
+        // Finger movement regardless of the natural-scrolling setting
+        // (positive dy = fingers moving down = opening).
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        let dx = event.scrollingDeltaX * sign
+        let dy = event.scrollingDeltaY * sign
+
+        if phase.contains(.began) || phase.contains(.changed) {
+            dragAccum.width += dx
+            dragAccum.height += dy
+            if dragAxis == nil, abs(dragAccum.width) + abs(dragAccum.height) > 6 {
+                dragAxis = abs(dragAccum.height) > abs(dragAccum.width) * 1.2 ? .vertical : .horizontal
+                if dragAxis == .vertical, dragEligible, model.cleanRemaining == nil, model.notification == nil {
+                    hoverExpandTask?.cancel()
+                    hoverExpandTask = nil
+                    model.beginDrag()
+                    dragging = model.dragProgress != nil
+                    dragStart = model.dragProgress ?? 0
+                    if dragging { AppLog.write("drag began (\(model.isExpanded ? "closing" : "opening"))") }
+                }
+            }
+            if dragging {
+                dragWatchdog?.cancel()
+                dragWatchdog = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    guard let self, !Task.isCancelled, self.dragging else { return }
+                    self.finishDrag()
+                }
+                dragSamples.append((event.timestamp, dy))
+                dragSamples.removeAll { event.timestamp - $0.time > 0.1 }
+                model.updateDrag(dragStart + dragAccum.height / IslandWindowController.dragDistance)
             }
         }
-        guard let direction = swipe.feed(event, allowVertical: true) else { return }
+        if phase.contains(.ended) || phase.contains(.cancelled) {
+            if dragging { finishDrag() }
+            dragAxis = nil
+        }
+
+        // Horizontal swipes: previous / next song.
+        guard dragAxis != .vertical, !dragging,
+              let direction = swipe.feed(event, allowVertical: false) else { return }
         AppLog.write("swipe \(direction)")
         switch direction {
         case .left, .right:
             guard nowPlaying.info != nil else { return }
             nowPlaying.send(direction == .left ? .previous : .next)
             model.bumpNudge(direction == .left ? -1 : 1)
-        case .down:
-            if !model.isExpanded { model.expand() }
-        case .up:
-            if model.isExpanded { model.collapse() }
+        case .down, .up:
+            break
         }
+    }
+
+    /// Fingers lifted: snap by position and recent speed.
+    private func finishDrag() {
+        dragging = false
+        dragWatchdog?.cancel()
+        dragWatchdog = nil
+        var velocity: CGFloat = 0
+        if let first = dragSamples.first, let last = dragSamples.last {
+            let dt = max(last.time - first.time, 1.0 / 60)
+            velocity = dragSamples.reduce(0) { $0 + $1.dy } / CGFloat(dt) / IslandWindowController.dragDistance
+        }
+        dragSamples = []
+        model.endDrag(velocity: velocity)
+        AppLog.write("drag ended -> \(model.isExpanded ? "open" : "closed")")
+    }
+
+    private func inHeaderStrip() -> Bool {
+        let rect = model.pillScreenRect()
+        return NSEvent.mouseLocation.y >= rect.maxY - model.geometry.compactHeight
     }
 }
 

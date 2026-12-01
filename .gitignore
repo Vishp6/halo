@@ -1,9 +1,24 @@
+# Build outputs
 .build/
 .swiftpm/
 DerivedData/
-*.dmg
-Vishy Island Pro.app/
+*.app/
 Resources/AppIcon.iconset/
+release-*/
+*.dmg
+*.pkg
+*.zip
+
+# Signing material (never commit)
+*.p12
+*.cer
+*.pem
+*.key
+*.keychain
+*.keychain-db
+*.mobileprovision
+
+# macOS / Xcode
 .DS_Store
 *.xcuserstate
 xcuserdata/

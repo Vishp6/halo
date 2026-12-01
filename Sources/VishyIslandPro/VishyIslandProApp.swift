@@ -12,6 +12,17 @@ struct VishyIslandProApp: App {
             Diagnostics.run()
             exit(0)
         }
+        if CommandLine.arguments.contains("--update-test") {
+            Task.detached {
+                let code = await UpdateEngine.commandLineTest()
+                exit(code)
+            }
+            dispatchMain()
+        }
+        if CommandLine.arguments.contains("--db-check") {
+            NotificationDatabaseWatcher.check()
+            exit(0)
+        }
     }
 
     var body: some Scene {

@@ -12,6 +12,10 @@ STAGE="$(mktemp -d)"
 RW="$(mktemp -u).dmg"
 cp -R "$BUNDLE" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+# First-launch note (right-click > Open, then Grant all) shown in the window.
+if [[ -f Resources/DMG-README.txt ]]; then
+  cp Resources/DMG-README.txt "$STAGE/READ ME FIRST.txt"
+fi
 if [[ -f Resources/AppIcon.icns ]]; then
   cp Resources/AppIcon.icns "$STAGE/.VolumeIcon.icns"
 fi

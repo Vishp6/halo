@@ -60,6 +60,8 @@ final class MusicLibraryService: ObservableObject {
     private let runner = AppleScriptRunner()
     private var searchTask: Task<Void, Never>?
     private var searchGeneration = 0
+    /// The query (and scope) the current `results` belong to.
+    private var resultsFor = ""
     private static let refreshInterval: TimeInterval = 30 * 60
 
     init() {
@@ -167,7 +169,9 @@ final class MusicLibraryService: ObservableObject {
     func submit() {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        if let first = results.first {
+        // Only play a result that belongs to what's typed now (Return can
+        // come before the debounced search for the new text has run).
+        if let first = results.first, resultsFor == "\(scope)|\(text)" {
             play(first)
         } else {
             searchTask?.cancel()
@@ -190,6 +194,7 @@ final class MusicLibraryService: ObservableObject {
                         guard generation == self.searchGeneration else { return }
                         self.searching = false
                         self.results = tracks
+                        self.resultsFor = "library|\(text)"
                         if playFirst, let first = tracks.first { self.play(first) }
                     }
                 }
@@ -200,6 +205,7 @@ final class MusicLibraryService: ObservableObject {
                 guard let self, generation == self.searchGeneration else { return }
                 self.searching = false
                 self.results = tracks
+                self.resultsFor = "catalog|\(text)"
                 self.loadCatalogArt(tracks)
                 if playFirst, let first = tracks.first { self.play(first) }
             }

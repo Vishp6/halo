@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Root of the panel. The panel never resizes. This view draws the black
@@ -19,13 +20,16 @@ struct IslandRootView: View {
     var openSettings: () -> Void = {}
 
     @Namespace private var namespace
+    /// Used by the collapsed layer while dragging, so the artwork isn't
+    /// matched twice (both layers are on screen during a drag).
+    @Namespace private var dragNamespace
 
     var body: some View {
         let geometry = model.geometry
         let mode = model.mode
-        let size = model.size(for: mode)
-        let radii = model.radii(for: mode)
-        let inset = model.contentInset(for: mode)
+        let drag = model.dragProgress
+        let size = model.displayedSize
+        let radii = model.displayedRadii
         let shape = IslandShape(topRadius: radii.top, bottomRadius: radii.bottom, floating: !geometry.hasNotch)
         let tint = nowPlaying.tint.map { Color(nsColor: $0) }
         let showGlow = mode == .expanded && model.selectedTab == .media && nowPlaying.info != nil
@@ -34,24 +38,41 @@ struct IslandRootView: View {
             ZStack(alignment: .top) {
                 shape
                     .fill(Color.black)
-                    .opacity(model.shapeOpacity(for: mode))
+                    .opacity(drag != nil ? 1 : model.shapeOpacity(for: mode))
                 if showGlow, let tint {
                     RadialGradient(colors: [tint.opacity(0.28), tint.opacity(0.0)],
                                    center: UnitPoint(x: 0.2, y: 0.55),
                                    startRadius: 4, endRadius: 280)
                         .transition(.opacity)
                 }
-                content(mode: mode, geometry: geometry, inset: inset)
-                    .offset(x: model.nudge * 10)
+                // Two layers that keep their identity through a swipe: the
+                // closed content fades out as the open content fades in,
+                // inside the growing/shrinking shape. Without a swipe only
+                // one of them exists, exactly as before.
+                if mode != .expanded || drag != nil {
+                    let collapsed = model.collapsedMode
+                    content(mode: collapsed, geometry: geometry,
+                            inset: model.contentInset(for: collapsed),
+                            ns: drag != nil ? dragNamespace : namespace)
+                        .opacity(Double(max(0, 1 - (drag ?? 0) * 2.2)))
+                        .offset(x: model.nudge * 10)
+                }
+                if mode == .expanded || drag != nil {
+                    content(mode: .expanded, geometry: geometry,
+                            inset: model.contentInset(for: .expanded), ns: namespace)
+                        .opacity(Double(min(1, max(0, ((drag ?? 1) - 0.12) / 0.6))))
+                }
             }
             .frame(width: size.width, height: size.height, alignment: .top)
             .clipShape(shape)
             .contentShape(shape)
-            .shadow(color: shadowColor(mode: mode, tint: tint, glow: showGlow),
-                    radius: mode == .expanded ? 22 : 12, x: 0, y: mode == .expanded ? 6 : 3)
+            .shadow(color: shadowColor(mode: drag != nil ? .expanded : mode, tint: tint, glow: showGlow),
+                    radius: (mode == .expanded || drag != nil) ? 22 : 12, x: 0,
+                    y: (mode == .expanded || drag != nil) ? 6 : 3)
             .onTapGesture {
                 if mode == .notification {
-                    model.performNotificationAction(.open)
+                    // Taps on the card's empty space do nothing; its buttons act.
+                    if !model.notificationExpanded { model.performNotificationAction(.open) }
                 } else if mode != .expanded {
                     model.expand()
                 }
@@ -62,6 +83,7 @@ struct IslandRootView: View {
         .frame(width: IslandGeometry.panelWidth, height: geometry.panelHeight, alignment: .top)
         .animation(IslandRootView.animation(for: mode), value: mode)
         .animation(.spring(response: 0.3, dampingFraction: 0.62), value: model.isHovering)
+        .animation(.spring(response: 0.4, dampingFraction: 0.74), value: model.notificationExpanded)
         .animation(.spring(response: 0.22, dampingFraction: 0.55), value: model.nudge)
         .animation(.easeInOut(duration: 0.45), value: nowPlaying.artworkKey)
         .environment(\.colorScheme, .dark)
@@ -93,14 +115,14 @@ struct IslandRootView: View {
     }
 
     @ViewBuilder
-    private func content(mode: IslandMode, geometry: IslandGeometry, inset: CGFloat) -> some View {
+    private func content(mode: IslandMode, geometry: IslandGeometry, inset: CGFloat, ns: Namespace.ID) -> some View {
         switch mode {
         case .idle:
             Color.clear.frame(width: 1, height: 1)
         case .compact:
             CompactView(nowPlaying: nowPlaying, timer: timer, battery: battery,
                         geometry: geometry, inset: inset, animate: model.canAnimate,
-                        namespace: namespace)
+                        namespace: ns)
                 .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .top)))
         case .activity:
             if let activity = model.currentActivity {
@@ -117,7 +139,8 @@ struct IslandRootView: View {
         case .notification:
             if let item = model.notification {
                 NotificationBannerView(item: item, model: model, geometry: geometry,
-                                       inset: inset, size: model.size(for: .notification))
+                                       inset: inset, size: model.size(for: .notification),
+                                       expanded: model.notificationExpanded)
                     .id(item.id)
                     .transition(.asymmetric(
                         insertion: .scale(scale: 0.6, anchor: .top).combined(with: .opacity),
@@ -131,7 +154,7 @@ struct IslandRootView: View {
         case .expanded:
             ExpandedView(model: model, nowPlaying: nowPlaying, timer: timer, battery: battery,
                          clipboard: clipboard, controls: controls, quickApps: quickApps,
-                         library: library, prefs: prefs, openSettings: openSettings, geometry: geometry, inset: inset, namespace: namespace)
+                         library: library, prefs: prefs, openSettings: openSettings, geometry: geometry, inset: inset, namespace: ns)
                 .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
         }
     }
@@ -215,8 +238,21 @@ struct NotificationBannerView: View {
     let geometry: IslandGeometry
     let inset: CGFloat
     let size: CGSize
+    var expanded = false
 
     var body: some View {
+        Group {
+            if expanded {
+                NotificationCardView(item: item, model: model, geometry: geometry, size: size)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            } else {
+                banner
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var banner: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: geometry.compactHeight - 4)
             HStack(spacing: 12) {
@@ -289,6 +325,216 @@ struct NotificationBannerView: View {
                 }
                 .buttonStyle(PressableStyle())
             }
+        }
+    }
+}
+
+// MARK: - Pulled-down notification card
+
+/// The interactive card you get by swiping down on a notification: the whole
+/// message, an inline reply for Messages, and Open / Dismiss (Accept / Decline
+/// for calls). Auto-dismiss is paused while it's open.
+@MainActor
+struct NotificationCardView: View {
+    let item: IslandNotification
+    let model: IslandModel
+    let geometry: IslandGeometry
+    let size: CGSize
+    @StateObject private var reply = ReplyDraft()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Color.clear.frame(height: geometry.compactHeight - 6)
+            header
+            ScrollView(.vertical, showsIndicators: false) {
+                Text(item.body.isEmpty ? " " : item.body)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.white.opacity(0.88))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .frame(maxHeight: .infinity)
+            if item.canReply {
+                replyRow
+            }
+            actions
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+        .foregroundStyle(Color.white)
+        .frame(width: size.width, height: size.height, alignment: .top)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Group {
+                if let image = item.icon {
+                    Image(nsImage: image).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: item.kind == .call ? "phone.fill" : "bell.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.15)))
+                }
+            }
+            .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                Text(item.kind == .call ? "Incoming call" : item.appName)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button {
+                model.collapseNotificationCard()
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 11, weight: .bold))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.white.opacity(0.12)))
+            }
+            .buttonStyle(PressableStyle())
+            .help("Close (Esc or swipe up)")
+        }
+    }
+
+    private var replyRow: some View {
+        HStack(spacing: 8) {
+            ReplyField(placeholder: "Reply to \(item.title)…",
+                       draft: reply,
+                       onTyping: { typing in
+                           if model.isTypingReply != typing { model.isTypingReply = typing }
+                       },
+                       onSubmit: send,
+                       onCancel: { model.collapseNotificationCard() })
+                .frame(height: 22)
+            Button(action: send) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                     ? Color.white.opacity(0.3) : Color.blue)
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(Color.white.opacity(0.1)))
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            if item.kind == .call && item.canAnswer {
+                pill("Decline", "phone.down.fill", Color.red) { model.performNotificationAction(.decline) }
+                pill("Accept", "phone.fill", Color.green) { model.performNotificationAction(.accept) }
+            }
+            pill("Open", "arrow.up.forward.app", Color.white.opacity(0.16)) {
+                model.performNotificationAction(.open)
+            }
+            pill("Dismiss", "xmark", Color.white.opacity(0.16)) {
+                model.performNotificationAction(.dismiss)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func pill(_ title: String, _ symbol: String, _ fill: Color,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .padding(.horizontal, 11)
+                .frame(height: 24)
+                .background(Capsule().fill(fill))
+        }
+        .buttonStyle(PressableStyle())
+    }
+
+    private func send() {
+        let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        reply.text = ""
+        model.isTypingReply = false
+        model.performNotificationAction(.reply(text))
+    }
+}
+
+/// Holds the reply text (an object so the NSTextField and SwiftUI share it).
+@MainActor
+final class ReplyDraft: ObservableObject {
+    @Published var text = ""
+}
+
+/// A plain AppKit text field: Return sends, Esc closes, and it takes focus as
+/// soon as the card opens (the island panel becomes key without activating
+/// the app, so the app you were in stays frontmost).
+struct ReplyField: NSViewRepresentable {
+    let placeholder: String
+    let draft: ReplyDraft
+    var onTyping: (Bool) -> Void
+    var onSubmit: () -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 13)
+        field.textColor = .white
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [.foregroundColor: NSColor.white.withAlphaComponent(0.4),
+                         .font: NSFont.systemFont(ofSize: 13)])
+        field.cell?.usesSingleLineMode = true
+        field.cell?.lineBreakMode = .byTruncatingHead
+        field.delegate = context.coordinator
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak field] in
+            guard let field, let window = field.window else { return }
+            window.makeKey()
+            window.makeFirstResponder(field)
+        }
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.stringValue != draft.text { field.stringValue = draft.text }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: ReplyField
+        init(_ parent: ReplyField) { self.parent = parent }
+
+        func controlTextDidBeginEditing(_ obj: Notification) {
+            parent.onTyping(true)
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            parent.draft.text = field.stringValue
+            parent.onTyping(true)
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if selector == #selector(NSResponder.insertNewline(_:)) {
+                parent.draft.text = control.stringValue
+                parent.onSubmit()
+                return true
+            }
+            if selector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.onCancel()
+                return true
+            }
+            return false
         }
     }
 }

@@ -66,12 +66,19 @@ swift build -c release          # just compile
   still shows too (hiding it would need hacks).
 - **Notifications from other apps.** Messages, calls (FaceTime / iPhone) and
   other apps (Mail, Discord, ...) pop out of the island with the sender, app
-  icon and a preview, then close after about 4 s. Click to open the app (or
-  the conversation). Calls get a call layout with Accept/Decline when macOS
-  shows those buttons. This reads the macOS banners through the Accessibility
-  API, like Alcove and NotchNook do, so it needs **Accessibility** permission;
-  Full Disk Access is an optional backup. Previews can be hidden, and the
-  macOS banner can be dismissed automatically.
+  icon and a preview, then close after about 5 s. Click to open the app (or
+  the conversation). **Swipe down** on one to pull it into a card with the
+  full text and Open / Dismiss (Accept / Decline for calls); for Messages the
+  card has a reply field, and Return sends the reply through Messages. The
+  card stays until you swipe up, press Esc or click elsewhere.
+  With **Full Disk Access** the island reads notifications straight from the
+  macOS notification database, which is filled even when an app's alert style
+  is *None*, so you can turn the macOS banners off (System Settings >
+  Notifications > each app > None, keeping "Show in Notification Center" on)
+  and see them only in the island. Without Full Disk Access it reads the
+  banners through **Accessibility** instead (like Alcove and NotchNook); with
+  both, Accessibility adds the call buttons and closes banners that still
+  show. Previews can be hidden.
 - **Clean Keyboard.** Blocks the keyboard (including media, brightness and
   volume keys) and trackpad clicks/scrolling for 1 minute so you can wipe them.
   A dim overlay shows a "Hold to unlock" ring: press and hold it for 1.5 s to
@@ -107,7 +114,12 @@ swift build -c release          # just compile
     playlists, search, clipboard, screenshots, notifications, calls, Clean
     Keyboard, timer, battery, charging alerts, Quick Apps, Controls, HUDs,
     swipes, hover, launch at login) and Quit. A feature that's off disappears
-    and its watchers stop, right away.
+    and its watchers stop, right away. Under **Tabs & menus** you can hide
+    any tab (Now Playing, Library, Timer, Quick Apps, Clipboard, Controls,
+    Battery, Recent), the header battery, and the menu-bar items (Hide/Show,
+    Open Island, Start Timer, Clean Keyboard) without turning the feature
+    off; the tab column reflows to fill the space. Settings can't be hidden,
+    and Settings… and Quit always stay in the menu-bar menu.
 - **Live activity pops.** The island springs open right away when a timer finishes, the
   charger is plugged in or out, the battery hits 20% or 10%, or the song changes.
 - **Menu bar menu.** Show/Hide Island, Open Island, Start Timer (presets,
@@ -152,6 +164,43 @@ To check it on your Mac, leave the app running and run:
 Run it once with nothing playing, then once with music playing. Or for a single sample:
 `ps -o %cpu,rss -p $(pgrep -x VishyIslandPro)`
 
+## First launch and permissions
+
+macOS doesn't let an installer grant privacy permissions, so on first launch
+(and whenever one is missing) a **Setup** window lists each one with a live
+status: Accessibility, Full Disk Access, Automation for Music and Messages,
+and (optional) turning macOS banners off. **Grant** shows the system prompt or
+opens the exact System Settings pane and turns green once it's allowed;
+**Grant all** walks through them in order. Reopen it from the menu-bar icon >
+Permissions Setup…, the Settings window, or the island's Settings tab.
+
+The DMG includes a "READ ME FIRST" note: the app isn't notarized, so the first
+time, right-click it in Applications > Open (or System Settings > Privacy &
+Security > Open Anyway).
+
+## Updates
+
+The app checks for updates once a day (toggle in Settings; also menu-bar
+icon > Check for Updates…). When one is out, the island's Settings tab shows
+**Update available** with an Install button. Install downloads the DMG,
+checks its size and SHA-256 against the feed, mounts it read-only, checks the
+app inside (bundle id, version, signature), then quits, swaps the app in place
+(the old one is kept until the copy succeeds) and relaunches.
+
+The feed is `update.json` on the latest GitHub release, falling back to
+`update.json` on the main branch, from the repo `Vishp6/vishy-island-pro`
+(`UpdateConfig.githubRepo` in `Updater.swift`). The updater fetches the feed
+without signing in, so it only works once the repo is **public** and a
+release with `update.json` and the DMG is published; while the repo is
+private the check fails quietly ("couldn't check") and nothing breaks. `./make_release.sh` builds the DMG, the update package and
+`update.json` into `../release-<version>/`.
+
+**Coming from 1.1 or earlier** (no built-in updater): open
+**Update Vishy Island Pro.pkg**. It quits the running app, installs the new
+one into /Applications over the old one (same bundle id, so settings stay)
+and relaunches it. The new build is signed differently, so macOS may ask for
+permissions again; the Setup window walks through them.
+
 ## Known limits
 
 - **Up Next** is the rest of the current playlist: Music's AppleScript doesn't
@@ -166,9 +215,9 @@ Run it once with nothing playing, then once with music playing. Or for a single 
   like a new app to macOS, so Accessibility (and Automation) must be turned
   off and on again for it in System Settings after rebuilding.
 
-- **Notifications from other apps.** macOS doesn't let apps read other apps'
-  notifications, so this can't mirror Messages, Slack, and so on. The "Recent"
-  list and the pops only show this app's own events.
+- **Replies** go through Messages' AppleScript, so macOS asks once to let
+  Vishy Island Pro control Messages. When the chat can't be found that way, it
+  uses the banner's Reply button, or copies your reply and opens Messages.
 - **Now playing covers Music and Spotify only.** macOS 15.4 and later block
   the private MediaRemote framework that showed every app's now-playing info,
   so this app asks Music and Spotify directly through AppleScript. Browsers,

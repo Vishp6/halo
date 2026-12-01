@@ -1,0 +1,11 @@
+#!/bin/bash
+# $2 is the install location (/Applications). Relaunch for the logged-in user.
+APP="${2:-/Applications}/Vishy Island Pro.app"
+[ -d "$APP" ] || APP="/Applications/Vishy Island Pro.app"
+xattr -dr com.apple.quarantine "$APP" 2>/dev/null
+USER_NAME=$(stat -f %Su /dev/console)
+if [ -n "$USER_NAME" ] && [ "$USER_NAME" != "root" ]; then
+  USER_ID=$(id -u "$USER_NAME")
+  launchctl asuser "$USER_ID" sudo -u "$USER_NAME" /usr/bin/open "$APP" || true
+fi
+exit 0
