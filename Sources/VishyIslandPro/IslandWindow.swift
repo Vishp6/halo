@@ -1,0 +1,402 @@
+import AppKit
+import SwiftUI
+import Combine
+
+/// Borderless, non-activating panel that floats above the menu bar, on every
+/// Space and over full-screen apps. Clicking it never steals focus from the
+/// app you are using.
+final class IslandPanel: NSPanel {
+    var onEscape: (@MainActor () -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    // Don't let AppKit push us below the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Esc
+            onEscape?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+}
+
+/// Lets the first click on an inactive panel go straight to SwiftUI.
+final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Owns the panel, positions it over the notch and decides when it should
+/// receive mouse events. The panel is a fixed transparent canvas; everything
+/// outside the visible pill lets clicks pass through to the apps underneath.
+@MainActor
+final class IslandWindowController {
+    private let model: IslandModel
+    private let panel: IslandPanel
+    private let systemActivity: SystemActivityMonitor
+    private let nowPlaying: NowPlayingService
+    private let prefs: Preferences
+    private var monitors: [Any] = []
+    private var hoverExpandTask: Task<Void, Never>?
+    private var hoverCollapseTask: Task<Void, Never>?
+    private var expandedByHover = false
+    private var swipe = SwipeTracker()
+    private var cancellables = Set<AnyCancellable>()
+    /// Short-lived poll that only runs while the pointer is over the pill,
+    /// so we notice when it leaves even if no global event arrives.
+    private var hoverWatch: AnyCancellable?
+
+    init(model: IslandModel,
+         nowPlaying: NowPlayingService,
+         timer: TimerService,
+         battery: BatteryService,
+         clipboard: ClipboardService,
+         controls: SystemControlsService,
+         quickApps: QuickAppsService,
+         library: MusicLibraryService,
+         openSettings: @escaping () -> Void,
+         systemActivity: SystemActivityMonitor,
+         prefs: Preferences) {
+        self.model = model
+        self.systemActivity = systemActivity
+        self.nowPlaying = nowPlaying
+        self.prefs = prefs
+        panel = IslandPanel(contentRect: NSRect(x: 0, y: 0, width: IslandGeometry.panelWidth, height: 240),
+                            styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered,
+                            defer: false)
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.isMovableByWindowBackground = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.acceptsMouseMovedEvents = true
+        panel.ignoresMouseEvents = true
+
+        let root = IslandRootView(model: model, nowPlaying: nowPlaying, timer: timer, battery: battery,
+                                  clipboard: clipboard, controls: controls, quickApps: quickApps,
+                                  library: library, prefs: prefs, openSettings: openSettings)
+        let host = IslandHostingView(rootView: root)
+        host.sizingOptions = []
+        host.frame = NSRect(x: 0, y: 0, width: IslandGeometry.panelWidth, height: 240)
+        host.autoresizingMask = [.width, .height]
+        panel.contentView = host
+
+        panel.onEscape = { [weak model] in
+            model?.collapse()
+        }
+    }
+
+    func start() {
+        reposition()
+
+        model.$isVisible
+            .removeDuplicates()
+            .sink { [weak self] visible in
+                guard let self else { return }
+                if visible {
+                    self.reposition()
+                    self.panel.orderFrontRegardless()
+                } else {
+                    self.model.collapse()
+                    self.panel.orderOut(nil)
+                }
+                self.updateCanAnimate()
+            }
+            .store(in: &cancellables)
+
+        // Stop animations when the island can't be seen: display off or
+        // covered (occlusion), or screen locked / asleep (system activity).
+        NotificationCenter.default
+            .publisher(for: NSWindow.didChangeOcclusionStateNotification, object: panel)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateCanAnimate()
+            }
+            .store(in: &cancellables)
+
+        systemActivity.$isActive
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateCanAnimate()
+            }
+            .store(in: &cancellables)
+
+        // Re-check hit testing after any state change (size changes on expand etc).
+        model.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateMouseState()
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default
+            .publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let geometry = IslandGeometry.current()
+                if geometry != self.model.geometry { self.model.geometry = geometry }
+                self.reposition()
+            }
+            .store(in: &cancellables)
+
+        model.$isExpanded
+            .removeDuplicates()
+            .sink { [weak self] expanded in
+                guard let self, !expanded else { return }
+                self.expandedByHover = false
+                self.hoverCollapseTask?.cancel()
+                self.hoverCollapseTask = nil
+            }
+            .store(in: &cancellables)
+
+        installMonitors()
+    }
+
+    private func updateCanAnimate() {
+        let onScreen = panel.isVisible && panel.occlusionState.contains(.visible)
+        let value = model.isVisible && onScreen && systemActivity.isActive
+        if model.canAnimate != value { model.canAnimate = value }
+        if !systemActivity.isActive { hoverWatch = nil }
+    }
+
+    private func reposition() {
+        let g = model.geometry
+        let height = g.panelHeight
+        let frame = NSRect(x: g.centerX - IslandGeometry.panelWidth / 2,
+                           y: g.screenFrame.maxY - height,
+                           width: IslandGeometry.panelWidth,
+                           height: height)
+        panel.setFrame(frame, display: true)
+    }
+
+    private func installMonitors() {
+        let moveMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: moveMask, handler: { [weak self] _ in
+            guard let self else { return }
+            // Monitors are called on the main thread; no Task per event.
+            MainActor.assumeIsolated {
+                self.updateMouseState()
+            }
+        }) {
+            monitors.append(monitor)
+        }
+
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: moveMask, handler: { [weak self] event in
+            if let self {
+                MainActor.assumeIsolated {
+                    self.updateMouseState()
+                }
+            }
+            return event
+        }) {
+            monitors.append(monitor)
+        }
+
+        // Two-finger trackpad swipes over the island. Scroll events only reach
+        // the panel while the pointer is over the pill, so this is idle otherwise.
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            if let self, event.window === self.panel {
+                MainActor.assumeIsolated {
+                    self.handleScroll(event)
+                }
+            }
+            return event
+        }) {
+            monitors.append(monitor)
+        }
+
+        // Esc collapses while the panel has keyboard focus (after you click it).
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard event.keyCode == 53, let self else { return event }
+            Task { @MainActor in
+                self.model.collapse()
+            }
+            return nil
+        }) {
+            monitors.append(monitor)
+        }
+
+        // A click anywhere else (in another app) collapses the island.
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.model.collapse()
+            }
+        }) {
+            monitors.append(monitor)
+        }
+
+        // A click in our own app but outside the pill (e.g. the menu bar icon).
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
+            if let self {
+                Task { @MainActor in
+                    self.collapseIfClickOutside()
+                }
+            }
+            return event
+        }) {
+            monitors.append(monitor)
+        }
+    }
+
+    private func collapseIfClickOutside() {
+        if !model.pillScreenRect().insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) {
+            model.collapse()
+        }
+    }
+
+    private func updateMouseState() {
+        guard panel.isVisible else {
+            hoverWatch = nil
+            return
+        }
+        let inside = model.pillScreenRect().insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+        if panel.ignoresMouseEvents == inside {
+            panel.ignoresMouseEvents = !inside
+        }
+        if model.isHovering != inside {
+            model.isHovering = inside
+        }
+        updateHoverExpand(inside: inside)
+        if inside {
+            if hoverWatch == nil {
+                hoverWatch = Timer.publish(every: 0.15, tolerance: 0.05, on: .main, in: .common)
+                    .autoconnect()
+                    .sink { [weak self] _ in
+                        self?.updateMouseState()
+                    }
+            }
+        } else {
+            hoverWatch = nil
+        }
+    }
+
+    // MARK: Hover to expand
+
+    private func updateHoverExpand(inside: Bool) {
+        guard prefs.hoverToExpand else {
+            hoverExpandTask?.cancel()
+            hoverExpandTask = nil
+            return
+        }
+        if inside {
+            hoverCollapseTask?.cancel()
+            hoverCollapseTask = nil
+            guard !model.isExpanded, hoverExpandTask == nil else { return }
+            hoverExpandTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.hoverExpandTask = nil
+                if self.model.isHovering && !self.model.isExpanded {
+                    self.model.expand()
+                    self.expandedByHover = true
+                }
+            }
+        } else {
+            hoverExpandTask?.cancel()
+            hoverExpandTask = nil
+            guard expandedByHover, model.isExpanded, hoverCollapseTask == nil else { return }
+            hoverCollapseTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.hoverCollapseTask = nil
+                if !self.model.isHovering && self.expandedByHover {
+                    self.model.collapse()
+                }
+            }
+        }
+    }
+
+    // MARK: Swipes
+
+    private func handleScroll(_ event: NSEvent) {
+        guard prefs.gesturesEnabled, event.hasPreciseScrollingDeltas else { return }
+        // While open, scrolling belongs to the page (lists, search results...).
+        // Swipes only count on the top header strip beside the notch, so
+        // reaching the end of a list can never close the island.
+        if model.isExpanded {
+            let rect = model.pillScreenRect()
+            let headerBottom = rect.maxY - model.geometry.compactHeight
+            guard NSEvent.mouseLocation.y >= headerBottom else {
+                swipe.reset()
+                return
+            }
+        }
+        guard let direction = swipe.feed(event, allowVertical: true) else { return }
+        AppLog.write("swipe \(direction)")
+        switch direction {
+        case .left, .right:
+            guard nowPlaying.info != nil else { return }
+            nowPlaying.send(direction == .left ? .previous : .next)
+            model.bumpNudge(direction == .left ? -1 : 1)
+        case .down:
+            if !model.isExpanded { model.expand() }
+        case .up:
+            if model.isExpanded { model.collapse() }
+        }
+    }
+}
+
+enum SwipeDirection {
+    case left, right, up, down
+}
+
+/// Turns a stream of trackpad scroll events into at most one swipe per
+/// gesture (fingers down -> fingers up), ignoring momentum scrolling.
+struct SwipeTracker {
+    private var dx: CGFloat = 0
+    private var dy: CGFloat = 0
+    private var fired = false
+    private var lastFire = Date.distantPast
+
+    mutating func reset() {
+        dx = 0
+        dy = 0
+    }
+
+    mutating func feed(_ event: NSEvent, allowVertical: Bool) -> SwipeDirection? {
+        if !event.momentumPhase.isEmpty { return nil }
+        let phase = event.phase
+        if phase.contains(.began) || phase.contains(.mayBegin) {
+            dx = 0
+            dy = 0
+            fired = false
+        }
+        if phase.contains(.ended) || phase.contains(.cancelled) {
+            dx = 0
+            dy = 0
+            fired = false
+            return nil
+        }
+        guard !fired else { return nil }
+
+        // Convert to finger movement regardless of the natural-scrolling setting.
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        dx += event.scrollingDeltaX * sign
+        dy += event.scrollingDeltaY * sign // positive = fingers moving down
+
+        guard Date().timeIntervalSince(lastFire) > 0.35 else { return nil }
+        let horizontal = abs(dx) > 55 && abs(dx) > abs(dy) * 1.4
+        let vertical = allowVertical && abs(dy) > 38 && abs(dy) > abs(dx) * 1.4
+        guard horizontal || vertical else { return nil }
+
+        fired = true
+        lastFire = Date()
+        if horizontal { return dx < 0 ? .left : .right }
+        return dy > 0 ? .down : .up
+    }
+}

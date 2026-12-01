@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+DerivedData/
+*.dmg
+Vishy Island Pro.app/
+Resources/AppIcon.iconset/
+.DS_Store
+*.xcuserstate
+xcuserdata/
