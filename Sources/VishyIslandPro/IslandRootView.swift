@@ -33,6 +33,15 @@ struct IslandRootView: View {
         let shape = IslandShape(topRadius: radii.top, bottomRadius: radii.bottom, floating: !geometry.hasNotch)
         let tint = nowPlaying.tint.map { Color(nsColor: $0) }
         let showGlow = mode == .expanded && model.selectedTab == .media && nowPlaying.info != nil
+        // Notifications glow in their app's colour (border, inner glow, shadow).
+        let notificationGlow: Color? = (mode == .notification && prefs.notificationGlow)
+            ? model.notification?.tint.map { Color(nsColor: $0) } : nil
+        // Border and inner glow stay in the view tree (opacity 0 when off), so
+        // they morph with the shape instead of appearing at the final size.
+        let glowColor = Color(nsColor: model.lastNotificationTint)
+        let glowOn: Double = notificationGlow != nil ? 1 : 0
+        let glowStrength = prefs.notificationGlowIntensity
+        let boost = model.notificationGlowBoost
 
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
@@ -45,6 +54,12 @@ struct IslandRootView: View {
                                    startRadius: 4, endRadius: 280)
                         .transition(.opacity)
                 }
+                RadialGradient(colors: [glowColor.opacity(0.24 * glowStrength * (1 + Double(boost) * 0.6)),
+                                        glowColor.opacity(0)],
+                               center: UnitPoint(x: 0.12, y: 0.62),
+                               startRadius: 4, endRadius: 300)
+                    .opacity(glowOn)
+                    .allowsHitTesting(false)
                 // Two layers that keep their identity through a swipe: the
                 // closed content fades out as the open content fades in,
                 // inside the growing/shrinking shape. Without a swipe only
@@ -65,10 +80,24 @@ struct IslandRootView: View {
             }
             .frame(width: size.width, height: size.height, alignment: .top)
             .clipShape(shape)
+            .overlay {
+                // The border fades out toward the top, where the island
+                // meets the notch / screen edge.
+                shape
+                    .stroke(LinearGradient(colors: [glowColor.opacity(0.95), glowColor.opacity(0.6)],
+                                           startPoint: .top, endPoint: .bottom),
+                            lineWidth: 1.4 + boost * 0.9)
+                    .opacity((0.35 + 0.65 * glowStrength) * glowOn)
+                    .mask(LinearGradient(colors: [.clear, .white, .white],
+                                         startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
+                    .allowsHitTesting(false)
+            }
             .contentShape(shape)
-            .shadow(color: shadowColor(mode: drag != nil ? .expanded : mode, tint: tint, glow: showGlow),
-                    radius: (mode == .expanded || drag != nil) ? 22 : 12, x: 0,
-                    y: (mode == .expanded || drag != nil) ? 6 : 3)
+            .shadow(color: notificationGlow.map { $0.opacity((0.4 + 0.4 * Double(boost)) * glowStrength) }
+                        ?? shadowColor(mode: drag != nil ? .expanded : mode, tint: tint, glow: showGlow),
+                    radius: notificationGlow != nil ? 14 + 16 * boost : ((mode == .expanded || drag != nil) ? 22 : 12),
+                    x: 0,
+                    y: notificationGlow != nil ? 2 : ((mode == .expanded || drag != nil) ? 6 : 3))
             .onTapGesture {
                 if mode == .notification {
                     // Taps on the card's empty space do nothing; its buttons act.
@@ -98,7 +127,10 @@ struct IslandRootView: View {
         case .expanded: return .spring(response: 0.5, dampingFraction: 0.68)
         // Pops spring out fast with a small overshoot so they feel instant.
         case .activity: return .spring(response: 0.3, dampingFraction: 0.62)
-        case .notification: return .spring(response: 0.34, dampingFraction: 0.66)
+        // A soft morph out of the pill (less bounce than before).
+        case .notification:
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return .easeInOut(duration: 0.22) }
+            return .spring(response: 0.42, dampingFraction: 0.76)
         case .hud, .cleaning: return .spring(response: 0.28, dampingFraction: 0.74)
         case .compact, .idle: return .spring(response: 0.42, dampingFraction: 0.84)
         }
@@ -142,9 +174,7 @@ struct IslandRootView: View {
                                        inset: inset, size: model.size(for: .notification),
                                        expanded: model.notificationExpanded)
                     .id(item.id)
-                    .transition(.asymmetric(
-                        insertion: .scale(scale: 0.6, anchor: .top).combined(with: .opacity),
-                        removal: .opacity.combined(with: .scale(scale: 0.92, anchor: .top))))
+                    .transition(.notificationContent)
             }
         case .hud:
             if let hud = model.hud {

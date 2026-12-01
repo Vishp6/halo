@@ -80,6 +80,13 @@ final class Preferences: ObservableObject {
     @Published var hideSystemBanners: Bool {
         didSet { Preferences.save(hideSystemBanners, "hideSystemBanners") }
     }
+    /// Coloured glowing border on notification pop-outs, and how strong (0.3–1).
+    @Published var notificationGlow: Bool {
+        didSet { Preferences.save(notificationGlow, "notificationGlow") }
+    }
+    @Published var notificationGlowIntensity: Double {
+        didSet { UserDefaults.standard.set(notificationGlowIntensity, forKey: "notificationGlowIntensity") }
+    }
     @Published var launchAtLogin: Bool {
         didSet {
             guard !syncing else { return }
@@ -114,6 +121,9 @@ final class Preferences: ObservableObject {
         notifyApps = Preferences.load("notifyApps", default: true)
         notificationPreviews = Preferences.load("notificationPreviews", default: true)
         hideSystemBanners = Preferences.load("hideSystemBanners", default: true)
+        notificationGlow = Preferences.load("notificationGlow", default: true)
+        let intensity = UserDefaults.standard.object(forKey: "notificationGlowIntensity") as? Double ?? 0.75
+        notificationGlowIntensity = min(1, max(0.3, intensity))
         launchAtLogin = LaunchAtLogin.isEnabled
     }
 
@@ -181,6 +191,7 @@ struct SettingsView: View {
                 Toggle("Other apps (Mail, Discord, Instagram...)", isOn: $prefs.notifyApps)
                 Toggle("Show message previews", isOn: $prefs.notificationPreviews)
                 Toggle("Close any macOS banner that still appears", isOn: $prefs.hideSystemBanners)
+                Toggle("Glowing coloured border on notifications", isOn: $prefs.notificationGlow)
                 HStack {
                     Label(notifications.fullDiskAccess ? "Full Disk Access: allowed" : "Full Disk Access: not allowed",
                           systemImage: notifications.fullDiskAccess ? "checkmark.circle.fill" : "exclamationmark.circle")

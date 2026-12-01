@@ -222,6 +222,18 @@ struct IslandSettingsPage: View {
             divider
             toggleRow("Close macOS banners", "Closes the side banner the moment it appears",
                       "rectangle.badge.xmark", .red, $prefs.hideSystemBanners)
+            divider
+            toggleRow("Glowing border", "Each pop-out glows in its app's colour",
+                      "sparkles", .green, $prefs.notificationGlow)
+            if prefs.notificationGlow {
+                divider
+                staticRow("Glow strength", "Softer or brighter border and glow",
+                          "sun.max.fill", .green,
+                          trailing: AnyView(Slider(value: $prefs.notificationGlowIntensity, in: 0.3...1)
+                              .controlSize(.mini)
+                              .tint(Color.green)
+                              .frame(width: 96)))
+            }
             if messagesBanners != .granted {
                 divider
                 staticRow(messagesBanners == .unknown ? "Uncheck Desktop for Messages" : "Messages Desktop banners on",

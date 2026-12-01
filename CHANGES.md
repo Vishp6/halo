@@ -1,5 +1,24 @@
 # Changes
 
+## 1.3 (build 6)
+
+- **Glowing notification border.** Each pop-out glows in its source's
+  colour, like the music glow: Messages and calls green, other apps the
+  dominant colour of their icon (sampled once per app from a 24×24 render;
+  grey icons get a soft white). A gradient border that fades out toward
+  the notch, a faint inner radial glow and a coloured shadow. On arrival
+  it pulses brighter and settles over ~1.4 s (one SwiftUI animation, no
+  timers). Settings › Notifications: "Glowing border" (on by default) and
+  "Glow strength" (0.3–1, default 0.75); the full Settings window has the
+  toggle too.
+- **Smoother pop-out.** The pill morphs into the notification with a softer
+  spring (response 0.42, damping 0.76; before 0.34 / 0.66), and the
+  content blur-fades in ~90 ms after the shape starts (blur 6 → 0, scale
+  0.95 → 1). On dismiss the content fades first (0.12 s) and the shape
+  springs back into the pill. The border and glow stay in the view tree
+  and only fade, so they morph with the shape instead of popping in at the
+  final size. Reduce Motion: plain fades, no pulse.
+
 ## 1.3 (build 5)
 
 - **Texts reach the island with Messages' Desktop notifications off.**

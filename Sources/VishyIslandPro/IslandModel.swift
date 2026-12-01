@@ -106,6 +106,8 @@ struct IslandNotification: Identifiable {
     var replyTarget: String?
     /// Where the item came from ("db" or "ax"), for the log.
     var source = "ax"
+    /// Glow colour (set when it's shown).
+    var tint: NSColor?
 
     var canReply: Bool { kind == .message && bundleID == "com.apple.MobileSMS" }
 }
@@ -213,6 +215,11 @@ final class IslandModel: ObservableObject {
     /// 0 (closed) ... 1 (open) while a two-finger swipe is dragging the
     /// island; nil otherwise. The island's size, corners and content follow it.
     @Published private(set) var dragProgress: CGFloat?
+    /// 1 right as a notification arrives, easing to 0 (its glow pulse).
+    @Published private(set) var notificationGlowBoost: CGFloat = 0
+    /// The last notification's glow colour (kept so the border can fade out
+    /// while the shape shrinks back, instead of vanishing).
+    @Published private(set) var lastNotificationTint: NSColor = .systemGreen
     @Published var headerBattery = true
 
     var visibleTabs: [IslandTab] {
@@ -468,10 +475,26 @@ final class IslandModel: ObservableObject {
         guard isVisible, !isExpanded, cleanRemaining == nil else { return }
         // Don't replace a card someone is reading or typing into.
         if notificationExpanded || isTypingReply { return }
+        var item = item
+        if item.tint == nil { item.tint = NotificationTint.color(for: item) }
+        if let tint = item.tint { lastNotificationTint = tint }
         notification = item
         notificationExpanded = false
         hud = nil
         scheduleNotificationDismiss()
+        // Arrival pulse: the glow starts bright and settles.
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            notificationGlowBoost = 1
+            let id = item.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.notification?.id == id else { return }
+                    withAnimation(.easeOut(duration: 1.4)) { self.notificationGlowBoost = 0 }
+                }
+            }
+        } else {
+            notificationGlowBoost = 0
+        }
     }
 
     /// Auto-dismiss after ~5 s (calls ~25 s). Paused while hovering, while the
