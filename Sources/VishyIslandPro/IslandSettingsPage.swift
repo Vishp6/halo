@@ -177,7 +177,7 @@ struct IslandSettingsPage: View {
                 }
             }
         case .tabs:
-            let tabs = IslandTab.allCases.filter { $0 != .settings }
+            let tabs = IslandTab.allCases.filter { $0 != .settings && $0 != .context }
             ForEach(tabs) { tab in
                 toggleRow("\(tab.title) tab", tabSubtitle(tab), tab.symbol, .indigo, prefs.tabShown(tab))
                 divider
@@ -211,8 +211,8 @@ struct IslandSettingsPage: View {
             toggleRow("Timer", "A countdown that lives in the island",
                       "timer", .teal, $prefs.timerEnabled)
             divider
-            toggleRow("Focus sessions", "A 25-minute Pomodoro that glows and mutes pop-outs",
-                      "moon.fill", .orange, $prefs.focusEnabled)
+            toggleRow("Focus sessions", "A 25-minute Pomodoro that mutes pop-outs (calls still come through)",
+                      "moon.fill", IslandAccent.focus, $prefs.focusEnabled)
             divider
             toggleRow("Privacy indicators", "Dots when the mic, camera or screen recording is in use",
                       "record.circle", .orange, $prefs.privacyIndicators)
@@ -428,6 +428,7 @@ struct IslandSettingsPage: View {
 
     private func tabSubtitle(_ tab: IslandTab) -> String {
         switch tab {
+        case .context: return "Slideshow, a call, a build or a download"
         case .media: return "Song, artwork and controls"
         case .library: return "Up Next, playlists and search"
         case .timer: return "Countdown timer"

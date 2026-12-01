@@ -63,12 +63,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Which tab to show when the island is opened.
-        model.preferredTab = { [weak nowPlaying, weak timer] in
+        model.preferredTab = { [weak nowPlaying, weak timer, weak context] in
+            if let context, context.isPresenting { return .context }
+            if let context, context.kind == .call, context.hasContent { return .context }
+            if let context, (context.kind == .code || context.kind == .browser), context.hasContent { return .context }
             if let timer, timer.state != .idle { return .timer }
             if let info = nowPlaying?.info, info.isPlaying { return .media }
             if nowPlaying?.info != nil { return .media }
             return .battery
         }
+        model.onSlidePrevious = { [weak context] in context?.goToSlide(delta: -1) }
+        model.onSlideNext = { [weak context] in context?.goToSlide(delta: 1) }
+        model.onEndShow = { [weak context] in context?.endShow() }
+        model.onResetSlideTimer = { [weak context] in context?.resetSlideTimer() }
 
         nowPlaying.onTrackChange = { [weak model] track, artwork in
             model?.post(LiveActivity(
@@ -84,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let label = Format.clock(total)
             model?.post(LiveActivity(
                 symbol: wasFocus ? "moon.fill" : "timer",
-                tint: .orange,
+                tint: IslandAccent.focus,
                 title: wasFocus ? "Focus session done" : "Timer done",
                 subtitle: "\(label) \(wasFocus ? "focus" : "timer") finished"
             ))
@@ -125,6 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController.start()
 
         let menuBar = MenuBarController(model: model, timer: timer, settings: settings)
+        if CommandLine.arguments.contains("--start-focus") {
+            timer.startFocus()
+            AppLog.write("timer: started a test Focus session")
+        }
 
         // Island-style HUDs for volume and brightness (push-based listeners).
         controls.onVolumeChange = { [weak model, weak prefs] volume, muted in
@@ -287,10 +298,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .combineLatest(timer.$state.map { $0 != .idle },
                            battery.$status.map { $0.isLow },
                            prefs.$batteryEnabled)
-            .combineLatest(model.$contextBanner.map { $0 != nil })
-            .map { tuple, hasContext in
+            .combineLatest(model.$contextBanner.map { $0 != nil }.combineLatest(model.$isPresenting))
+            .map { tuple, ctx in
                 let (playing, timing, low, batteryOn) = tuple
-                return playing || timing || (low && batteryOn) || hasContext
+                let (hasContext, presenting) = ctx
+                return playing || timing || (low && batteryOn) || hasContext || presenting
             }
             .removeDuplicates()
             .sink { [weak model] live in
@@ -299,6 +311,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         func updateContextBanner() {
+            model.contextKind = prefs.contextEnabled ? context.kind : nil
+            model.isPresenting = prefs.contextEnabled && context.isPresenting
+            model.slideNumber = context.slideNumber
+            model.slideCount = context.slideCount
+            model.slideElapsed = context.slideElapsed
             guard prefs.contextEnabled, let kind = context.kind else {
                 if model.contextBanner != nil { model.contextBanner = nil }
                 return
@@ -312,24 +329,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .music:
                 show = false
             case .slides:
-                tint = .systemOrange
-                if let n = context.slideNumber, let t = context.slideCount {
-                    title = "\(n) / \(t)"
-                    let sec = Int(context.slideElapsed)
-                    subtitle = String(format: "%d:%02d", sec / 60, sec % 60)
-                } else {
-                    subtitle = "Presentation"
-                }
+                // The compact island draws a dedicated Slide N/T + timer view
+                // while a show is running. Don't show a truncated app name.
+                show = false
             case .code:
                 symbol = "hammer.fill"
                 tint = .systemBlue
                 if let item = progress.satellites.first(where: { $0.kind == .progress }) {
                     title = item.title
                     subtitle = item.subtitle
-                } else if timer.state != .idle {
-                    subtitle = Format.countdown(timer.remaining)
                 } else {
-                    subtitle = "Ready"
+                    show = false
                 }
             case .call:
                 if context.callMuted == true {
@@ -393,7 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 items.insert(IslandSatellite(id: "timer",
                                              kind: timer.isFocus ? .focus : .timer,
                                              symbol: timer.isFocus ? "moon.fill" : "timer",
-                                             tint: .systemOrange,
+                                             tint: IslandAccent.focusNS,
                                              title: timer.isFocus ? "Focus" : "Timer",
                                              subtitle: Format.countdown(timer.remaining),
                                              progress: timer.fraction, side: .right), at: 0)

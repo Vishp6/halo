@@ -269,7 +269,7 @@ struct SettingsView: View {
                 Text("Hide tabs you don't use; the feature keeps working (turn features off in the island's Settings tab). Settings can't be hidden, and Settings… and Quit always stay in the menu-bar menu.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                ForEach(IslandTab.allCases.filter { $0 != .settings }) { tab in
+                ForEach(IslandTab.allCases.filter { $0 != .settings && $0 != .context }) { tab in
                     Toggle("\(tab.title) tab", isOn: prefs.tabShown(tab))
                 }
                 Toggle("Battery in the island header", isOn: $prefs.headerBattery)

@@ -54,12 +54,6 @@ struct IslandRootView: View {
                                    startRadius: 4, endRadius: 280)
                         .transition(.opacity)
                 }
-                if timer.isFocus && timer.state == .running {
-                    RadialGradient(colors: [Color.orange.opacity(0.32), Color.orange.opacity(0)],
-                                   center: UnitPoint(x: 0.5, y: 0.6),
-                                   startRadius: 4, endRadius: 280)
-                        .transition(.opacity)
-                }
                 RadialGradient(colors: [glowColor.opacity(0.24 * glowStrength * (1 + Double(boost) * 0.6)),
                                         glowColor.opacity(0)],
                                center: UnitPoint(x: 0.12, y: 0.62),
@@ -97,6 +91,13 @@ struct IslandRootView: View {
                     .mask(LinearGradient(colors: [.clear, .white, .white],
                                          startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
                     .allowsHitTesting(false)
+                if timer.state != .idle, mode == .compact || mode == .idle, notificationGlow == nil {
+                    shape
+                        .stroke(IslandAccent.focus.opacity(0.4), lineWidth: 1)
+                        .mask(LinearGradient(colors: [.clear, .white, .white],
+                                             startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.7)))
+                        .allowsHitTesting(false)
+                }
             }
             .contentShape(shape)
             .shadow(color: notificationGlow.map { $0.opacity((0.4 + 0.4 * Double(boost)) * glowStrength) }
@@ -175,7 +176,12 @@ struct IslandRootView: View {
         case .idle:
             Color.clear.frame(width: 1, height: 1)
         case .compact:
-            if let banner = model.contextBanner, nowPlaying.info?.isPlaying != true, timer.state == .idle {
+            if model.isPresenting, let n = model.slideNumber, let t = model.slideCount {
+                PresentationCompactView(number: n, count: t, elapsed: model.slideElapsed,
+                                        geometry: geometry, inset: inset,
+                                        sideWidth: model.compactSideWidth)
+                    .transition(.opacity)
+            } else if let banner = model.contextBanner, nowPlaying.info?.isPlaying != true, timer.state == .idle {
                 ContextCompactView(banner: banner, geometry: geometry, inset: inset)
                     .transition(.opacity)
             } else {
@@ -258,9 +264,18 @@ struct CompactView: View {
             ArtworkView(image: nowPlaying.artwork, size: 22, cornerRadius: 6, key: nowPlaying.artworkKey)
                 .matchedGeometryEffect(id: "artwork", in: namespace)
         } else if timer.state != .idle {
-            Image(systemName: "timer")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.orange)
+            ZStack {
+                Circle()
+                    .stroke(IslandAccent.focus.opacity(0.22), lineWidth: 1.2)
+                Circle()
+                    .trim(from: 0, to: max(0.03, min(1, timer.fraction)))
+                    .stroke(IslandAccent.focus, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: timer.isFocus ? "moon.fill" : "timer")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(IslandAccent.focus)
+            }
+            .frame(width: 18, height: 18)
         } else if battery.status.hasBattery {
             BatteryGlyph(percent: battery.status.percent, charging: battery.status.isCharging, width: 22)
         }
@@ -270,10 +285,10 @@ struct CompactView: View {
     private var trailing: some View {
         if timer.state != .idle {
             Text(Format.countdown(timer.remaining))
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(timer.state == .paused ? Color.orange.opacity(0.55) : Color.orange)
+                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(timer.state == .paused ? Color.white.opacity(0.45) : Color.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.85)
         } else if isPlaying {
             WaveformView(isPlaying: animate, color: tint)
                 .frame(width: 25, height: 18)
@@ -730,5 +745,33 @@ struct ContextCompactView: View {
         }
         .padding(.horizontal, inset)
         .foregroundStyle(Color.white)
+    }
+}
+
+
+/// Slideshow compact island: "Slide 3/12" on the left, elapsed time on the right.
+struct PresentationCompactView: View {
+    let number: Int
+    let count: Int
+    let elapsed: TimeInterval
+    let geometry: IslandGeometry
+    let inset: CGFloat
+    let sideWidth: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("Slide \(number)/\(count)")
+                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .frame(width: sideWidth, height: geometry.compactHeight)
+            Color.clear.frame(width: geometry.centerGap, height: geometry.compactHeight)
+            Text(Format.clock(elapsed))
+                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .frame(width: sideWidth, height: geometry.compactHeight)
+        }
+        .padding(.horizontal, inset)
     }
 }

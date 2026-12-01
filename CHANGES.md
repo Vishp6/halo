@@ -2,17 +2,23 @@
 
 ## 1.4 (build 7)
 
-- **Focus / Pomodoro.** A 25-minute Focus session from the Timer tab glows
-  the island orange and mutes message and app pop-outs while it runs
-  (calls still come through). Finished sessions are logged in Recent.
+- **Focus / Pomodoro.** A 25-minute Focus session from the Timer tab mutes
+  message and app pop-outs while it runs (calls still come through). The
+  closed island stays pure black: a small Focus-purple moon or timer inside
+  a thin countdown ring on the left, crisp white monospaced digits on the
+  right, and at most a hairline purple edge. No orange fill or wash.
+  Finished sessions are logged in Recent.
+- **Standalone circles.** Timer, focus, privacy, downloads, calendar and
+  live notices can split into small circles beside the notch, iPhone-style.
+  Bubbles are black with a thin tinted ring (a countdown ring for a running
+  timer or Focus session), no soft coloured glow, and sit tight to the
+  notch. Turn them off in Settings › Island if you want everything in the
+  pill.
 - **Live activities.** Ride and delivery ETAs, sports scores and flight
   status parsed from notification text linger as circles beside the notch
   (up to 30 minutes). A Calendar countdown to your next event (next 12
   hours) can sit there too — access is requested only from Settings ›
   Grant, never at launch.
-- **Standalone circles.** Timer, focus, privacy, downloads, calendar and
-  live notices can split into small circles beside the notch, iPhone-style.
-  Turn them off in Settings › Island if you want everything in the pill.
 - **Privacy indicators.** Coloured dots when the microphone (orange),
   camera (green) or screen recording (purple) is in use, using public
   CoreAudio / CoreMediaIO / process signals — the camera is never opened
@@ -26,11 +32,13 @@
   no standalone Bluetooth circle, no battery readout, and no disconnect
   alert.
 - **Context mode.** The island adapts to the frontmost app, driven by
-  NSWorkspace activation notifications (no polling while idle). Music or
-  Spotify keeps the usual controls; Keynote or PowerPoint in a slideshow
-  shows the slide count and a presentation timer; Xcode or VS Code shows
-  a focus / build line; Zoom, Teams or FaceTime shows mute state; Safari
-  or Chrome shows download progress. Master toggle plus per-app group
+  NSWorkspace activation notifications (no polling while idle). A Keynote
+  or PowerPoint slideshow shows a clean "Slide 3/12" and elapsed "2:41" on
+  the closed island (no truncation), and expanding it opens a presentation
+  panel (previous / next, timer with reset, slide count, end show) instead
+  of music. Slide index is read with AppleScript and polled every 1 s only
+  while a show is running. Other contexts (a call, a build, a download)
+  likewise expand to their own panel. Master toggle plus per-app group
   on/off in Settings.
 - **Replace system HUD.** A Settings toggle (on by default) intercepts the
   volume, brightness and keyboard-light keys with a CGEventTap (Accessibility),
@@ -38,13 +46,11 @@
   DisplayServices brightness; Option+Shift fine steps) and shows only the
   island HUD. Keys pass through if the tap can't start; a tap disabled by
   timeout is re-enabled.
-- **Standalone circles sit beside the notch.** Circles (privacy, AirPods
-  battery, downloads, and so on) were being drawn with AppKit screen
-  y-coordinates inside a SwiftUI view, so they appeared at the bottom of the
-  transparent island panel — a small floating icon in the middle of the
-  screen. They now convert to SwiftUI y (down from the top) and sit next to
-  the notch. Already-connected Bluetooth devices no longer pop a "connected"
-  card when the app launches; the headphones circle still appears.
+- **Standalone circles sit beside the notch.** Circles were being drawn with
+  AppKit screen y-coordinates inside a SwiftUI view, so they appeared at the
+  bottom of the transparent island panel — a small floating icon in the
+  middle of the screen. They now convert to SwiftUI y (down from the top)
+  and sit next to the notch.
 - **Quick reply for more apps.** The island offers Reply when a banner
   exposes a Reply action (Instagram, Discord and others, when macOS
   allows it), not only Messages.

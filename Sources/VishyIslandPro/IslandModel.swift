@@ -1,6 +1,13 @@
 import AppKit
 import SwiftUI
 
+/// Apple Focus purple (Control Centre moon / systemIndigo #5E5CE6), slightly
+/// darkened so it stays crisp on a black pill without washing the island.
+enum IslandAccent {
+    static let focus = Color(red: 88 / 255, green: 86 / 255, blue: 214 / 255) // #5856D6
+    static let focusNS = NSColor(srgbRed: 88 / 255, green: 86 / 255, blue: 214 / 255, alpha: 1)
+}
+
 enum IslandMode: Equatable {
     /// Nothing going on: the shape is exactly the notch, so it's invisible.
     case idle
@@ -44,12 +51,13 @@ struct HUDState: Equatable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case media, library, timer, apps, clipboard, controls, battery, recent, settings
+    case context, media, library, timer, apps, clipboard, controls, battery, recent, settings
 
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
+        case .context: return "rectangle.on.rectangle"
         case .media: return "music.note"
         case .library: return "music.note.list"
         case .timer: return "timer"
@@ -64,6 +72,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .context: return "Now"
         case .media: return "Now Playing"
         case .library: return "Library"
         case .timer: return "Timer"
@@ -235,7 +244,8 @@ final class IslandModel: ObservableObject {
 
     var visibleTabs: [IslandTab] {
         IslandTab.allCases.filter { tab in
-            tab == .settings || (!hiddenTabs.contains(tab) && (tab != .apps || quickAppsEnabled))
+            if tab == .context { return isPresenting || contextKind == .call || contextBanner != nil && contextKind != .music }
+            return tab == .settings || (!hiddenTabs.contains(tab) && (tab != .apps || quickAppsEnabled))
         }
     }
     @Published private(set) var currentActivity: LiveActivity?
@@ -244,6 +254,18 @@ final class IslandModel: ObservableObject {
     @Published var satellites: [IslandSatellite] = []
     /// Frontmost-app context (slides, a call, a download…) shown in the compact island.
     @Published var contextBanner: ContextBanner?
+    @Published var contextKind: ContextService.Kind?
+    @Published var isPresenting = false
+    @Published var slideNumber: Int?
+    @Published var slideCount: Int?
+    @Published var slideElapsed: TimeInterval = 0
+    var onSlidePrevious: (() -> Void)?
+    var onSlideNext: (() -> Void)?
+    var onEndShow: (() -> Void)?
+    var onResetSlideTimer: (() -> Void)?
+
+    /// Wider compact sides so "Slide 12/12" and "12:04" don't truncate.
+    var compactSideWidth: CGFloat { geometry.sideWidth + (isPresenting ? 32 : 0) }
 
     /// Supplied by the app delegate: which tab to open on expand.
     var preferredTab: (@MainActor () -> IslandTab)?
@@ -319,7 +341,7 @@ final class IslandModel: ObservableObject {
     func size(for mode: IslandMode) -> CGSize {
         let g = geometry
         let hover = isHovering
-        let compactWidth = g.centerGap + 2 * g.sideWidth + 2 * (g.hasNotch ? 6 : 6)
+        let compactWidth = g.centerGap + 2 * compactSideWidth + 2 * (g.hasNotch ? 6 : 6)
         switch mode {
         case .idle:
             if g.hasNotch {

@@ -54,6 +54,9 @@ final class MenuBarController: NSObject {
             item.isEnabled = true
             timerMenu.addItem(item)
         }
+        let focusItem = NSMenuItem(title: "Focus (25 min)", action: #selector(MenuBarController.startFocus), keyEquivalent: "")
+        focusItem.target = self
+        timerMenu.addItem(focusItem)
         timerMenu.addItem(NSMenuItem.separator())
         pauseItem.target = self
         resetItem.target = self
@@ -129,6 +132,10 @@ final class MenuBarController: NSObject {
 
     @objc private func startPreset(_ sender: NSMenuItem) {
         timer.start(minutes: sender.tag)
+    }
+
+    @objc private func startFocus() {
+        timer.startFocus()
     }
 
     @objc private func toggleTimer() {

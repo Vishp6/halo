@@ -53,6 +53,16 @@ struct ExpandedView: View {
         if model.selectedTab == .media, let info = nowPlaying.info {
             return info.source.appName
         }
+        if model.selectedTab == .context {
+            if model.isPresenting { return "Presenting" }
+            switch model.contextKind {
+            case .call: return "Call"
+            case .code: return "Build"
+            case .browser: return "Downloads"
+            case .slides: return "Presenting"
+            default: return "Now"
+            }
+        }
         return model.selectedTab.title
     }
 
@@ -110,6 +120,8 @@ struct ExpandedView: View {
     @ViewBuilder
     private var page: some View {
         switch model.selectedTab {
+        case .context:
+            ContextPage(model: model)
         case .media:
             MediaPage(nowPlaying: nowPlaying, animate: model.canAnimate, namespace: namespace)
         case .library:
@@ -516,7 +528,7 @@ struct TimerPage: View {
                     .stroke(Color.white.opacity(0.12), lineWidth: 5)
                 Circle()
                     .trim(from: 0, to: timer.state == .idle ? 0 : timer.fraction)
-                    .stroke(Color.orange, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .stroke(IslandAccent.focus, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.4), value: timer.fraction)
                 Text(Format.countdown(timer.state == .idle ? timer.lastDuration : timer.remaining))
@@ -537,14 +549,14 @@ struct TimerPage: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    PillButton(title: primaryTitle, symbol: primarySymbol, tint: timer.isFocus ? .orange : .orange, highlighted: true) {
+                    PillButton(title: primaryTitle, symbol: primarySymbol, tint: IslandAccent.focus, highlighted: true) {
                         timer.toggle()
                     }
-                    PillButton(title: "Focus", symbol: "moon.fill", tint: .orange,
+                    PillButton(title: "Focus", symbol: "moon.fill", tint: IslandAccent.focus,
                                highlighted: timer.isFocus) {
                         timer.startFocus()
                     }
-                    .help("25-minute Focus session: the island glows and mutes notification pop-outs")
+                    .help("25-minute Focus session: mutes notification pop-outs (calls still come through)")
                     PillButton(title: "Reset", symbol: "arrow.counterclockwise") {
                         timer.reset()
                     }
@@ -661,5 +673,90 @@ struct RecentPage: View {
                 }
             }
         }
+    }
+}
+
+
+// MARK: - Context (presentation, call, build, download)
+
+@MainActor
+struct ContextPage: View {
+    @ObservedObject var model: IslandModel
+
+    var body: some View {
+        if model.isPresenting || model.contextKind == .slides {
+            PresentationPage(model: model)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: model.contextBanner?.symbol ?? "app")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(nsColor: model.contextBanner?.tint ?? .white))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.contextBanner?.title ?? "Ready")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
+                        if let sub = model.contextBanner?.subtitle, !sub.isEmpty {
+                            Text(sub)
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .foregroundStyle(Color.white.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+@MainActor
+struct PresentationPage: View {
+    @ObservedObject var model: IslandModel
+
+    var body: some View {
+        let n = model.slideNumber
+        let t = model.slideCount
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(n != nil && t != nil ? "Slide \(n!)/\(t!)" : "Slideshow")
+                    .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(Format.clock(model.slideElapsed))
+                    .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Color.white)
+                Button {
+                    model.onResetSlideTimer?()
+                } label: {
+                    Text("Reset")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.8))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                .help("Reset the presentation timer")
+            }
+            HStack(spacing: 8) {
+                PillButton(title: "Previous", symbol: "backward.fill") {
+                    model.onSlidePrevious?()
+                }
+                PillButton(title: "Next", symbol: "forward.fill") {
+                    model.onSlideNext?()
+                }
+                PillButton(title: "End Show", symbol: "xmark") {
+                    model.onEndShow?()
+                    model.collapse()
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

@@ -28,8 +28,8 @@ struct IslandSatellite: Identifiable, Equatable {
 }
 
 extension IslandModel {
-    static let satelliteSize: CGFloat = 34
-    static let satelliteGap: CGFloat = 8
+    static let satelliteSize: CGFloat = 30
+    static let satelliteGap: CGFloat = 6
 
     /// Screen rectangles of every satellite, used for hit testing.
     func satelliteScreenRects() -> [CGRect] {
@@ -94,20 +94,21 @@ struct SatelliteView: View {
         let color = Color(nsColor: item.tint)
         ZStack {
             Circle().fill(Color.black)
-            Circle().stroke(color.opacity(0.85), lineWidth: 1.5)
+            // Quiet track so the circle reads as a bubble, not a glowing halo.
+            Circle().stroke(color.opacity(0.22), lineWidth: 1.25)
             if let progress = item.progress {
                 Circle()
-                    .trim(from: 0, to: max(0.04, min(1, progress)))
-                    .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    .trim(from: 0, to: max(0.03, min(1, progress)))
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             Image(systemName: item.symbol)
-                .font(.system(size: diameter * 0.38, weight: .semibold))
+                .font(.system(size: diameter * 0.34, weight: .semibold))
                 .foregroundStyle(color)
         }
         .frame(width: diameter, height: diameter)
-        .shadow(color: color.opacity(0.45), radius: 8, x: 0, y: 1)
         .help(item.subtitle.isEmpty ? item.title : "\(item.title): \(item.subtitle)")
         .accessibilityLabel(item.title)
     }
+
 }
