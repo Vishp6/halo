@@ -224,8 +224,10 @@ struct IslandSettingsPage: View {
                       "rectangle.badge.xmark", .red, $prefs.hideSystemBanners)
             if messagesBanners != .granted {
                 divider
-                staticRow("Messages banners still on",
-                          "Set Messages' alert style to None so they never flash",
+                staticRow(messagesBanners == .unknown ? "Set Messages to None" : "Messages banners still on",
+                          messagesBanners == .unknown
+                              ? "Alert style None stops texts flashing on the side"
+                              : "Set Messages' alert style to None so they never flash",
                           "exclamationmark.bubble.fill", .orange,
                           trailing: AnyView(PillButton(title: "Fix", tint: .orange) {
                               PermissionCenter.openMessagesNotifications()
