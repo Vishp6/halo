@@ -286,6 +286,9 @@ struct SettingsView: View {
             }
             Section("Live island") {
                 Toggle("Standalone circles beside the notch", isOn: $prefs.standaloneCircles)
+                Text("Only appears when two activities run at once. A single activity stays in the island.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("Focus sessions", isOn: $prefs.focusEnabled)
                 Toggle("Privacy indicators (mic, camera, screen)", isOn: $prefs.privacyIndicators)
                 Toggle("Downloads, AirDrop and build progress", isOn: $prefs.progressIndicators)

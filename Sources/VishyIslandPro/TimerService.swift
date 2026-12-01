@@ -18,8 +18,8 @@ final class TimerService: ObservableObject {
     @Published private(set) var remaining: TimeInterval = 0
     @Published private(set) var total: TimeInterval = 0
     @Published private(set) var lastDuration: TimeInterval = 5 * 60
-    /// A Focus / Pomodoro session: the island glows and notification pop-outs
-    /// are muted until it ends (calls still come through).
+    /// A Focus / Pomodoro session: notification pop-outs are muted until it
+    /// ends (calls still come through).
     @Published private(set) var isFocus = false
 
     /// Called with the timer's full length when it reaches zero.
@@ -48,6 +48,17 @@ final class TimerService: ObservableObject {
     }
 
     func startFocus(minutes: Int = 25) { start(minutes: minutes, focus: true) }
+
+    /// Resume a session after a relaunch, keeping the same remaining time and
+    /// total so the countdown ring stays in the right place.
+    func start(remaining: TimeInterval, total: TimeInterval, focus: Bool) {
+        let total = max(1, total)
+        self.total = total
+        self.remaining = min(max(0, remaining), total)
+        lastDuration = total
+        isFocus = focus
+        if self.remaining > 0 { run() } else { reset() }
+    }
 
     func toggle() {
         switch state {

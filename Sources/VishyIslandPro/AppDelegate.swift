@@ -132,7 +132,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController.start()
 
         let menuBar = MenuBarController(model: model, timer: timer, settings: settings)
-        if CommandLine.arguments.contains("--start-focus") {
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--resume-focus=") }) {
+            let parts = arg.dropFirst("--resume-focus=".count)
+                .split(separator: "/")
+                .compactMap { TimeInterval($0) }
+            if let remaining = parts.first, remaining > 0 {
+                let total = parts.count > 1 ? max(parts[1], remaining) : max(remaining, 25 * 60)
+                timer.start(remaining: remaining, total: total, focus: true)
+                AppLog.write("timer: resumed a Focus session")
+            }
+        } else if CommandLine.arguments.contains("--start-focus") {
             timer.startFocus()
             AppLog.write("timer: started a test Focus session")
         }
@@ -298,11 +307,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .combineLatest(timer.$state.map { $0 != .idle },
                            battery.$status.map { $0.isLow },
                            prefs.$batteryEnabled)
-            .combineLatest(model.$contextBanner.map { $0 != nil }.combineLatest(model.$isPresenting))
+            .combineLatest(model.$contextBanner.map { $0 != nil }.combineLatest(model.$isPresenting, model.$pillActivity.map { $0 != nil }))
             .map { tuple, ctx in
                 let (playing, timing, low, batteryOn) = tuple
-                let (hasContext, presenting) = ctx
-                return playing || timing || (low && batteryOn) || hasContext || presenting
+                let (hasContext, presenting, hasPill) = ctx
+                return playing || timing || (low && batteryOn) || hasContext || presenting || hasPill
             }
             .removeDuplicates()
             .sink { [weak model] live in
@@ -390,16 +399,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         func refreshSatellites() {
-            guard prefs.standaloneCircles else {
-                if !model.satellites.isEmpty { model.satellites = [] }
-                return
-            }
             var items: [IslandSatellite] = []
             if prefs.privacyIndicators { items += privacy.satellites }
             if prefs.progressIndicators { items += progress.satellites }
             if prefs.calendarCountdown { items += calendar.satellites }
             if prefs.liveNotices { items += liveNotices.satellites }
-            if timer.state != .idle, prefs.timerEnabled || (timer.isFocus && prefs.focusEnabled) {
+            let timerActive = timer.state != .idle && (prefs.timerEnabled || (timer.isFocus && prefs.focusEnabled))
+            if timerActive {
                 items.insert(IslandSatellite(id: "timer",
                                              kind: timer.isFocus ? .focus : .timer,
                                              symbol: timer.isFocus ? "moon.fill" : "timer",
@@ -408,10 +414,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                              subtitle: Format.countdown(timer.remaining),
                                              progress: timer.fraction, side: .right), at: 0)
             }
-            if items.map(\.id) != model.satellites.map(\.id)
-                || items.map(\.subtitle) != model.satellites.map(\.subtitle)
-                || items.map(\.progress) != model.satellites.map(\.progress) {
-                model.satellites = items
+
+            // The compact pill keeps one primary activity. A circle is only
+            // used when something else is already occupying the island.
+            let presenting = prefs.contextEnabled && context.isPresenting
+            let playing = nowPlaying.info?.isPlaying == true
+            let bannerOccupies = model.contextBanner != nil && !presenting && !playing && !timerActive
+
+            var secondaries: [IslandSatellite] = []
+            var pill: IslandSatellite? = nil
+            if presenting || playing {
+                secondaries = items
+            } else if timerActive {
+                secondaries = items.filter { $0.id != "timer" }
+            } else if bannerOccupies {
+                secondaries = items
+            } else if let first = items.first {
+                pill = first
+                secondaries = Array(items.dropFirst())
+            }
+            if !prefs.standaloneCircles { secondaries = [] }
+
+            if model.pillActivity != pill { model.pillActivity = pill }
+            if secondaries.map(\.id) != model.satellites.map(\.id)
+                || secondaries.map(\.subtitle) != model.satellites.map(\.subtitle)
+                || secondaries.map(\.progress) != model.satellites.map(\.progress) {
+                model.satellites = secondaries
             }
         }
         Publishers.MergeMany(
@@ -421,7 +449,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             liveNotices.objectWillChange.map { _ in () },
             bluetooth.objectWillChange.map { _ in () },
             timer.objectWillChange.map { _ in () },
-            prefs.objectWillChange.map { _ in () }
+            prefs.objectWillChange.map { _ in () },
+            nowPlaying.objectWillChange.map { _ in () },
+            context.objectWillChange.map { _ in () }
         )
         .receive(on: RunLoop.main)
         .sink { _ in refreshSatellites() }

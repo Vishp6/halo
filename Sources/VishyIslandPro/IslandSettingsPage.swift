@@ -163,7 +163,7 @@ struct IslandSettingsPage: View {
             toggleRow("Launch at login", "Start Vishy Island Pro when you log in",
                       "power", .gray, $prefs.launchAtLogin)
             divider
-            toggleRow("Standalone circles", "Timer, privacy and live info sit in circles beside the notch",
+            toggleRow("Standalone circles", "Only when the island is already showing something else — a second activity sits in a small menu-bar-sized circle. A single activity stays in the pill.",
                       "circle.grid.2x2.fill", .blue, $prefs.standaloneCircles)
             divider
             toggleRow("Context mode", "The island adapts to the app in front (Music, slides, calls…)",

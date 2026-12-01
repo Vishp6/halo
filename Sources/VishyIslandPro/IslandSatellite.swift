@@ -28,8 +28,8 @@ struct IslandSatellite: Identifiable, Equatable {
 }
 
 extension IslandModel {
-    static let satelliteSize: CGFloat = 30
-    static let satelliteGap: CGFloat = 6
+    static let satelliteSize: CGFloat = 22
+    static let satelliteGap: CGFloat = 8
 
     /// Screen rectangles of every satellite, used for hit testing.
     func satelliteScreenRects() -> [CGRect] {
@@ -94,16 +94,16 @@ struct SatelliteView: View {
         let color = Color(nsColor: item.tint)
         ZStack {
             Circle().fill(Color.black)
-            // Quiet track so the circle reads as a bubble, not a glowing halo.
-            Circle().stroke(color.opacity(0.22), lineWidth: 1.25)
+            // Flat track — no glow, blur or shadow.
+            Circle().stroke(color.opacity(0.28), lineWidth: 1)
             if let progress = item.progress {
                 Circle()
                     .trim(from: 0, to: max(0.03, min(1, progress)))
-                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: 1, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             Image(systemName: item.symbol)
-                .font(.system(size: diameter * 0.34, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(color)
         }
         .frame(width: diameter, height: diameter)

@@ -250,8 +250,12 @@ final class IslandModel: ObservableObject {
     }
     @Published private(set) var currentActivity: LiveActivity?
     @Published private(set) var recent: [LiveActivity] = []
-    /// Standalone circles beside the notch (privacy, timer, downloads…).
+    /// Standalone circles beside the notch. Only used when the compact
+    /// island is already showing a different activity.
     @Published var satellites: [IslandSatellite] = []
+    /// When a lone activity (a download, privacy indicator, calendar event…)
+    /// occupies the compact pill instead of a circle.
+    @Published var pillActivity: IslandSatellite? = nil
     /// Frontmost-app context (slides, a call, a download…) shown in the compact island.
     @Published var contextBanner: ContextBanner?
     @Published var contextKind: ContextService.Kind?

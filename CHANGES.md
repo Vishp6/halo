@@ -4,16 +4,18 @@
 
 - **Focus / Pomodoro.** A 25-minute Focus session from the Timer tab mutes
   message and app pop-outs while it runs (calls still come through). The
-  closed island stays pure black: a small Focus-purple moon or timer inside
-  a thin countdown ring on the left, crisp white monospaced digits on the
-  right, and at most a hairline purple edge. No orange fill or wash.
-  Finished sessions are logged in Recent.
-- **Standalone circles.** Timer, focus, privacy, downloads, calendar and
-  live notices can split into small circles beside the notch, iPhone-style.
-  Bubbles are black with a thin tinted ring (a countdown ring for a running
-  timer or Focus session), no soft coloured glow, and sit tight to the
-  notch. Turn them off in Settings › Island if you want everything in the
-  pill.
+  closed island stays a plain black pill: a small Focus-purple moon or
+  timer inside a thin flat countdown ring on the left, and crisp white
+  monospaced digits on the right. No purple (or orange) glow, edge or
+  wash around the pill. Finished sessions are logged in Recent.
+- **Standalone circles.** A circle appears only when two activities run at
+  once — the primary one stays in the island (music playing, a slideshow,
+  or the timer) and the second splits into a small black circle the size
+  of a menu-bar icon (~22 pt, 14 pt glyph), vertically centered in the
+  menu bar, with a thin flat tinted ring and no glow. A lone Focus or
+  timer session stays in the pill with no circle. Privacy, downloads,
+  calendar and live notices follow the same rule. Turn circles off in
+  Settings › Island.
 - **Live activities.** Ride and delivery ETAs, sports scores and flight
   status parsed from notification text linger as circles beside the notch
   (up to 30 minutes). A Calendar countdown to your next event (next 12

@@ -91,13 +91,6 @@ struct IslandRootView: View {
                     .mask(LinearGradient(colors: [.clear, .white, .white],
                                          startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
                     .allowsHitTesting(false)
-                if timer.state != .idle, mode == .compact || mode == .idle, notificationGlow == nil {
-                    shape
-                        .stroke(IslandAccent.focus.opacity(0.4), lineWidth: 1)
-                        .mask(LinearGradient(colors: [.clear, .white, .white],
-                                             startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.7)))
-                        .allowsHitTesting(false)
-                }
             }
             .contentShape(shape)
             .shadow(color: notificationGlow.map { $0.opacity((0.4 + 0.4 * Double(boost)) * glowStrength) }
@@ -187,7 +180,7 @@ struct IslandRootView: View {
             } else {
                 CompactView(nowPlaying: nowPlaying, timer: timer, battery: battery,
                             geometry: geometry, inset: inset, animate: model.canAnimate,
-                            namespace: ns)
+                            namespace: ns, pillActivity: model.pillActivity)
                     .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .top)))
             }
         case .activity:
@@ -238,6 +231,7 @@ struct CompactView: View {
     /// False when nobody can see the island; the bars then stop.
     let animate: Bool
     let namespace: Namespace.ID
+    var pillActivity: IslandSatellite? = nil
 
     var body: some View {
         HStack(spacing: 0) {
@@ -264,18 +258,9 @@ struct CompactView: View {
             ArtworkView(image: nowPlaying.artwork, size: 22, cornerRadius: 6, key: nowPlaying.artworkKey)
                 .matchedGeometryEffect(id: "artwork", in: namespace)
         } else if timer.state != .idle {
-            ZStack {
-                Circle()
-                    .stroke(IslandAccent.focus.opacity(0.22), lineWidth: 1.2)
-                Circle()
-                    .trim(from: 0, to: max(0.03, min(1, timer.fraction)))
-                    .stroke(IslandAccent.focus, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Image(systemName: timer.isFocus ? "moon.fill" : "timer")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(IslandAccent.focus)
-            }
-            .frame(width: 18, height: 18)
+            CompactTimerGlyph(isFocus: timer.isFocus, fraction: timer.fraction)
+        } else if let item = pillActivity {
+            CompactActivityGlyph(item: item)
         } else if battery.status.hasBattery {
             BatteryGlyph(percent: battery.status.percent, charging: battery.status.isCharging, width: 22)
         }
@@ -283,15 +268,23 @@ struct CompactView: View {
 
     @ViewBuilder
     private var trailing: some View {
-        if timer.state != .idle {
+        // When music is playing it owns the pill; a running timer splits out
+        // into a satellite instead of replacing the waveform.
+        if isPlaying {
+            WaveformView(isPlaying: animate, color: tint)
+                .frame(width: 25, height: 18)
+        } else if timer.state != .idle {
             Text(Format.countdown(timer.remaining))
                 .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(timer.state == .paused ? Color.white.opacity(0.45) : Color.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-        } else if isPlaying {
-            WaveformView(isPlaying: animate, color: tint)
-                .frame(width: 25, height: 18)
+        } else if let item = pillActivity {
+            Text(item.subtitle.isEmpty ? item.title : item.subtitle)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         } else if battery.status.hasBattery {
             Text("\(battery.status.percent)%")
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
@@ -299,6 +292,49 @@ struct CompactView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
+    }
+}
+
+/// Flat 18 pt countdown glyph used inside the compact pill (no glow).
+private struct CompactTimerGlyph: View {
+    let isFocus: Bool
+    let fraction: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(IslandAccent.focus.opacity(0.28), lineWidth: 1)
+            Circle()
+                .trim(from: 0, to: max(0.03, min(1, fraction)))
+                .stroke(IslandAccent.focus, style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Image(systemName: isFocus ? "moon.fill" : "timer")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(IslandAccent.focus)
+        }
+        .frame(width: 18, height: 18)
+    }
+}
+
+private struct CompactActivityGlyph: View {
+    let item: IslandSatellite
+
+    var body: some View {
+        let color = Color(nsColor: item.tint)
+        ZStack {
+            Circle()
+                .stroke(color.opacity(0.28), lineWidth: 1)
+            if let progress = item.progress {
+                Circle()
+                    .trim(from: 0, to: max(0.03, min(1, progress)))
+                    .stroke(color, style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            Image(systemName: item.symbol)
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(color)
+        }
+        .frame(width: 18, height: 18)
     }
 }
 
