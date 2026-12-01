@@ -494,6 +494,11 @@ final class IslandModel: ObservableObject {
 
     /// The database row for a notification shown from its banner arrived:
     /// keep its chat id so replies can go straight to Messages.
+    func updateNotificationTitle(_ title: String, for id: UUID) {
+        guard notification?.id == id, notification?.title != title, !title.isEmpty else { return }
+        notification?.title = title
+    }
+
     func setReplyTarget(_ target: String, for id: UUID) {
         guard notification?.id == id else { return }
         notification?.replyTarget = target

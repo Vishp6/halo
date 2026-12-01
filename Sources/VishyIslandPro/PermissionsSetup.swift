@@ -30,7 +30,7 @@ final class PermissionCenter: ObservableObject {
             case .fullDiskAccess: return "Full Disk Access"
             case .automationMusic: return "Automation: Music"
             case .automationMessages: return "Automation: Messages"
-            case .messagesBanners: return "Messages alert style: None"
+            case .messagesBanners: return "Messages: uncheck Desktop"
             case .notificationsNone: return "Other apps' banners off (optional)"
             }
         }
@@ -46,9 +46,9 @@ final class PermissionCenter: ObservableObject {
             case .automationMessages:
                 return "Sends the replies you type in a notification card."
             case .messagesBanners:
-                return "Stops texts flashing a macOS banner on the side. Open › set Alert style to None, keep \"Show in Notification Center\" on. macOS doesn't let apps change this themselves."
+                return "Stops texts flashing a macOS banner on the side. Open › uncheck Desktop, keep Notification Centre on. Texts still reach the island (read straight from Messages). macOS doesn't let apps change this themselves."
             case .notificationsNone:
-                return "Set each app's alert style to None in Notifications (keep \"Show in Notification Center\" on) so only the island pops up."
+                return "In Notifications, uncheck Desktop for each app (keep Notification Centre on) so only the island pops up."
             }
         }
 
@@ -186,14 +186,25 @@ final class PermissionCenter: ObservableObject {
         openPane("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.apple.MobileSMS")
     }
 
-    /// Messages' alert style from com.apple.ncprefs (flags bit 3 = Banners,
-    /// bit 4 = Alerts, bit 25 = Allow notifications). Best effort: this
-    /// file isn't a public API, so anything unexpected reads as "unknown".
+    /// Whether Messages still draws Desktop banners. Per-app settings live in
+    /// group.com.apple.usernoted.plist (macOS 26+; com.apple.ncprefs before):
+    /// flags bit 3 = Temporary banners, bit 4 = Persistent alerts (both clear
+    /// when Desktop is unchecked), bit 25 = notifications allowed. Best
+    /// effort: not a public API, so anything unexpected reads as "unknown".
     nonisolated static func messagesBannerStatus() -> Status {
-        let domain = "com.apple.ncprefs" as CFString
-        CFPreferencesAppSynchronize(domain)
-        guard let apps = CFPreferencesCopyAppValue("apps" as CFString, domain) as? [[String: Any]],
-              let entry = apps.first(where: { ($0["bundle-id"] as? String) == "com.apple.MobileSMS" }),
+        var apps: [[String: Any]]?
+        let group = (NSHomeDirectory() as NSString).appendingPathComponent(
+            "Library/Group Containers/group.com.apple.usernoted/Library/Preferences/group.com.apple.usernoted.plist")
+        if let data = FileManager.default.contents(atPath: group),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            apps = plist["apps"] as? [[String: Any]]
+        }
+        if apps == nil {
+            let domain = "com.apple.ncprefs" as CFString
+            CFPreferencesAppSynchronize(domain)
+            apps = CFPreferencesCopyAppValue("apps" as CFString, domain) as? [[String: Any]]
+        }
+        guard let entry = apps?.first(where: { ($0["bundle-id"] as? String) == "com.apple.MobileSMS" }),
               let flags = (entry["flags"] as? NSNumber)?.intValue else { return .unknown }
         if (flags >> 25) & 1 == 0 { return .denied }          // notifications off: the island can't see texts either
         return flags & ((1 << 3) | (1 << 4)) == 0 ? .granted : .missing
@@ -303,7 +314,7 @@ struct PermissionsSetupView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Want texts only in the island?")
                             .font(.callout.weight(.semibold))
-                        Text("The island closes Messages' side banner the instant it appears, but macOS still draws it for a split second first. Setting Messages' alert style to None is the only way to stop it completely. Texts keep arriving in the island.")
+                        Text("The island closes Messages' side banner the instant it appears, but macOS still draws it for a split second first. Unchecking Desktop for Messages (System Settings › Notifications › Messages) is the only way to stop it completely. Texts keep arriving in the island: it reads them straight from Messages.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -354,7 +365,7 @@ struct PermissionsSetupView: View {
             }
             Spacer(minLength: 8)
             if item == .messagesBanners && status == .missing && center.current != item {
-                Text("Banners on").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                Text("Desktop on").font(.caption.weight(.semibold)).foregroundStyle(.orange)
             } else if item == .messagesBanners && status == .denied {
                 Text("Notifications off").font(.caption.weight(.semibold)).foregroundStyle(.red)
             } else {

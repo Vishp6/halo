@@ -40,6 +40,10 @@ final class NotificationMonitor: ObservableObject {
     private var recentKeys: [String: Date] = [:]
     private var handles: [UUID: BannerHandle] = [:]
     private var database: NotificationDatabaseWatcher?
+    /// Texts straight from Messages' database (works with Desktop banners off).
+    private var messagesWatcher: MessagesWatcher?
+    /// Texts already shown (from any source), to show each one once.
+    private var recentTexts: [(text: String, id: UUID, date: Date)] = []
     private var tokens: [NSObjectProtocol] = []
     /// Banners seen through AX while the database is the source (for buttons and dismiss).
     private var assistBanners: [(key: String, title: String, handle: BannerHandle, date: Date)] = []
@@ -100,6 +104,12 @@ final class NotificationMonitor: ObservableObject {
             startDatabase()
         } else {
             stopDatabase()
+        }
+        if prefs.notifyMessages && fullDiskAccess && MessagesWatcher.canRead() {
+            startMessagesWatcher()
+        } else {
+            messagesWatcher?.stop()
+            messagesWatcher = nil
         }
         // AX delivers without the database, and assists (buttons, dismiss) with it.
         if wanted && accessibilityGranted {
@@ -255,7 +265,11 @@ final class NotificationMonitor: ObservableObject {
             // macOS writes a notification to its database only once the
             // banner is gone, so a visible banner is delivered from AX right
             // away; the database covers apps whose alert style is None.
-            if databasePrimary, let seen = recentlyDelivered(title: item.title), seen.source == "db" {
+            if item.kind == .message, let id = recentText(item.body) {
+                // Already in the island from chat.db: the banner only gives
+                // the contact's name. It's closed below.
+                model.updateNotificationTitle(item.title, for: id)
+            } else if databasePrimary, let seen = recentlyDelivered(title: item.title), seen.source == "db" {
                 attachAssist(key: key, title: item.title, handle: handle)
             } else {
                 deliver(item, handle: handle)
@@ -346,6 +360,51 @@ final class NotificationMonitor: ObservableObject {
         }
     }
 
+    private func startMessagesWatcher() {
+        guard messagesWatcher == nil else { return }
+        let watcher = MessagesWatcher { [weak self] text in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.handleText(text) }
+            }
+        }
+        if watcher.start() { messagesWatcher = watcher }
+    }
+
+    /// A new text from chat.db: show it right away (the banner, if Messages
+    /// still draws one, and the notification row are matched to it later).
+    private func handleText(_ text: IncomingText) {
+        if let id = recentText(text.text) {
+            // Its banner got here first: just give it the chat id.
+            model.setReplyTarget(text.chatGUID, for: id)
+            return
+        }
+        // Reading that chat in Messages: macOS doesn't alert either.
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.MobileSMS" { return }
+        let resolved = AppLookup.resolve(bundleID: "com.apple.MobileSMS")
+        let title = text.isGroup ? (text.chatName ?? text.sender) : text.sender
+        let body = text.isGroup ? "\(text.sender): \(text.text)" : text.text
+        var item = IslandNotification(kind: .message, appName: resolved.name, bundleID: "com.apple.MobileSMS",
+                                      title: title, body: body, icon: resolved.icon)
+        item.source = "chatdb"
+        item.replyTarget = text.chatGUID
+        // The banner / notification row for it (if any) only add buttons.
+        recentTexts.append((MessagesChatLookup.normalize(text.text), item.id, Date()))
+        AppLog.write("messages: new text (row \(text.rowID))")
+        deliver(item, handle: BannerHandle())
+    }
+
+    /// The island notification already showing this text (from any source).
+    private func recentText(_ body: String) -> UUID? {
+        let now = Date()
+        recentTexts = recentTexts.filter { now.timeIntervalSince($0.date) < 30 }
+        let wanted = MessagesChatLookup.normalize(body)
+        guard !wanted.isEmpty else { return nil }
+        return recentTexts.last { entry in
+            !entry.text.isEmpty && (entry.text == wanted || wanted.hasSuffix(entry.text)
+                || wanted.hasPrefix(entry.text) || entry.text.hasPrefix(wanted) || wanted.contains(entry.text))
+        }?.id
+    }
+
     private func stopDatabase() {
         database?.stop()
         database = nil
@@ -365,6 +424,13 @@ final class NotificationMonitor: ObservableObject {
                                       title: title, body: body, icon: resolved.icon)
         item.source = "db"
         if kind == .message { item.replyTarget = record.thread.isEmpty ? nil : record.thread }
+        // A text already shown (from chat.db or its banner): only fill in
+        // the name and chat id.
+        if kind == .message, let id = recentText(record.body.isEmpty ? body : record.body) {
+            if let target = item.replyTarget { model.setReplyTarget(target, for: id) }
+            if !record.title.isEmpty { model.updateNotificationTitle(record.title, for: id) }
+            return
+        }
         // A banner AX already saw for this notification (calls: Accept/Decline).
         let now = Date()
         assistBanners = assistBanners.filter { now.timeIntervalSince($0.date) < 10 }
@@ -417,6 +483,9 @@ final class NotificationMonitor: ObservableObject {
         handles[item.id] = handle
         lookupBodies = lookupBodies.filter { id, _ in model.notification?.id == id }
         lookupBodies[item.id] = original.body
+        if item.kind == .message, item.source != "chatdb" {
+            recentTexts.append((MessagesChatLookup.normalize(original.body), item.id, Date()))
+        }
         delivered.append((original.title, item.id, item.source, Date()))
         AppLog.write("notifications: \(item.kind) from \(item.appName)")
         model.showNotification(item)

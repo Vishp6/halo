@@ -202,11 +202,12 @@ struct SettingsView: View {
                 Text("""
                 To get notifications only in the island: allow Full Disk Access (the island then reads \
                 notifications straight from macOS's notification database, even when no banner is shown), \
-                then in System Settings > Notifications set each app's alert style to None — keep \
+                then in System Settings > Notifications uncheck Desktop for each app (older macOS: alert style None) — keep \
                 "Allow notifications" and "Show in Notification Center" on. Accessibility adds Accept/Decline \
                 for calls, the banner Reply button, and closes banners that still show (instantly — but macOS \
-                draws a banner before any app can close it, so it may flash for a split second; only alert \
-                style None stops that). Swipe down on a \
+                draws a banner before any app can close it, so it may flash for a split second; unchecking \
+                Desktop for Messages stops that, and texts still reach the island because it reads them \
+                straight from Messages). Swipe down on a \
                 notification in the island for the full text and a reply field (Messages asks once to let \
                 Vishy Island Pro control it). Nothing is stored or sent anywhere.
                 """)

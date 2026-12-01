@@ -224,10 +224,8 @@ struct IslandSettingsPage: View {
                       "rectangle.badge.xmark", .red, $prefs.hideSystemBanners)
             if messagesBanners != .granted {
                 divider
-                staticRow(messagesBanners == .unknown ? "Set Messages to None" : "Messages banners still on",
-                          messagesBanners == .unknown
-                              ? "Alert style None stops texts flashing on the side"
-                              : "Set Messages' alert style to None so they never flash",
+                staticRow(messagesBanners == .unknown ? "Uncheck Desktop for Messages" : "Messages Desktop banners on",
+                          "Uncheck Desktop so texts never flash on the side",
                           "exclamationmark.bubble.fill", .orange,
                           trailing: AnyView(PillButton(title: "Fix", tint: .orange) {
                               PermissionCenter.openMessagesNotifications()
@@ -249,7 +247,7 @@ struct IslandSettingsPage: View {
             staticRow("Full Disk Access", "Notifications and reply targets for texts",
                       "externaldrive.fill", .gray, trailing: AnyView(status(NotificationDatabaseWatcher.canRead())))
             divider
-            staticRow("Messages alert style", "None keeps texts off the side of the screen",
+            staticRow("Messages: Desktop off", "Keeps texts off the side of the screen",
                       "bell.slash.fill", .orange, trailing: AnyView(status(messagesBanners == .granted,
                                                                            unknown: messagesBanners == .unknown)))
             divider

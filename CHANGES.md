@@ -1,9 +1,31 @@
 # Changes
 
-## 1.3 (build 4) — not built yet
+## 1.3 (build 5)
 
-Source only: these changes were made on the box and pass a Swift syntax
-check; they still need compiling and a test on the Mac.
+- **Texts reach the island with Messages' Desktop notifications off.**
+  Before, the island only saw a text through its Desktop banner (or the
+  notification database row, which macOS writes ~7–10 s later). Now it
+  watches Messages' own database (~/Library/Messages/chat.db, read-only,
+  Full Disk Access): a file watch on chat.db / chat.db-wal plus a 1 s stat
+  check, then it reads only rows newer than the last one seen. New incoming,
+  unread, ordinary messages from the last 90 s pop at once (tapbacks, your
+  own messages and iCloud-synced old messages are skipped; nothing while
+  Messages is the frontmost app). Sender names come from the Contacts
+  database files (same access, no Contacts prompt); group chats show the
+  group name and "Sender: text". The chat id comes with it, so replies work
+  straight away.
+- **Each text pops once.** The chat.db text, its banner (if Desktop is still
+  on: it's closed at once and only gives the contact name) and the
+  notification row (only fills in name and chat id) are matched by message
+  text within 30 s. This also fixes 1.3 build 4 popping a text twice (banner,
+  then the row 5 s later).
+- **macOS 26+ notification settings.** Per-app settings moved from
+  com.apple.ncprefs to group.com.apple.usernoted.plist (same flag bits:
+  3 = Temporary, 4 = Persistent, 25 = allowed). The setup window and
+  Settings now read it, so "Messages: uncheck Desktop" shows the real state.
+  Texts say "uncheck Desktop" (macOS 27 has no "None" style).
+
+## 1.3 (build 4)
 
 - **Notifications: banners after a relaunch.** Notification Center draws every
   banner in one shared full-screen window (layer 23) that it creates once and
