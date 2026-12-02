@@ -255,7 +255,7 @@ struct SettingsView: View {
                 Desktop for Messages stops that, and texts still reach the island because it reads them \
                 straight from Messages). Swipe down on a \
                 notification in the island for the full text and a reply field (Messages asks once to let \
-                Vishy Island Pro control it). Nothing is stored or sent anywhere.
+                Halo control it). Nothing is stored or sent anywhere.
                 """)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -343,7 +343,7 @@ final class SettingsWindowController {
             let controller = NSHostingController(rootView: SettingsView(prefs: prefs, clipboard: clipboard,
                                                                        notifications: notifications))
             let window = NSWindow(contentViewController: controller)
-            window.title = "Vishy Island Pro Settings"
+            window.title = "Halo Settings"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.center()

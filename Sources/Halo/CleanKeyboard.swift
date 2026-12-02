@@ -48,7 +48,7 @@ final class CleanKeyboardController: ObservableObject {
             AppLog.write("clean keyboard: not started, event tap unavailable (Accessibility: \(AXIsProcessTrusted()))")
             model.post(LiveActivity(symbol: "exclamationmark.triangle.fill", tint: .orange,
                                     title: "Clean Keyboard needs Accessibility",
-                                    subtitle: "Turn on Vishy Island Pro in Privacy & Security > Accessibility"))
+                                    subtitle: "Turn on Halo in Privacy & Security > Accessibility"))
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)
             NotificationMonitor.openPrivacyPane("Privacy_Accessibility")

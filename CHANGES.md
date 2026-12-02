@@ -2,6 +2,7 @@
 
 ## 1.4 (build 7)
 
+- **Renamed to Halo.** The app, bundle and GitHub repo now use this name.
 - **Focus / Pomodoro.** A 25-minute Focus session from the Timer tab mutes
   message and app pop-outs while it runs (calls still come through). The
   closed island stays a plain black pill: a small Focus-purple moon or

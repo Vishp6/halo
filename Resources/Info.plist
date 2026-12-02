@@ -5,9 +5,9 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>VishyIslandPro</string>
+    <string>Halo</string>
     <key>CFBundleIdentifier</key>
-    <string>com.vish.vishyislandpro</string>
+    <string>com.halo.app</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
@@ -15,9 +15,9 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Vishy Island Pro</string>
+    <string>Halo</string>
     <key>CFBundleDisplayName</key>
-    <string>Vishy Island Pro</string>
+    <string>Halo</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -35,14 +35,14 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>Vishy Island Pro watches your screenshot folder so new screenshots show up in the Clipboard tab.</string>
+    <string>Halo watches your screenshot folder so new screenshots show up in the Clipboard tab.</string>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>Vishy Island Pro watches your screenshot folder so new screenshots show up in the Clipboard tab.</string>
+    <string>Halo watches your screenshot folder so new screenshots show up in the Clipboard tab.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Vishy Island Pro reads the current song from Music and Spotify and sends play, pause, skip and seek commands to them, sends the replies you type in the island to Messages, reads the current slide from Keynote and PowerPoint, and reads mute state from Zoom or Teams when that app is in front.</string>
+    <string>Halo reads the current song from Music and Spotify and sends play, pause, skip and seek commands to them, sends the replies you type in the island to Messages, reads the current slide from Keynote and PowerPoint, and reads mute state from Zoom or Teams when that app is in front.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Vishy Island Pro can show a countdown to your next event in a circle beside the notch. Access is only requested if you tap Grant in Settings.</string>
+    <string>Halo can show a countdown to your next event in a circle beside the notch. Access is only requested if you tap Grant in Settings.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Vishy Island Pro can show a countdown to your next event in a circle beside the notch. Access is only requested if you tap Grant in Settings.</string>
+    <string>Halo can show a countdown to your next event in a circle beside the notch. Access is only requested if you tap Grant in Settings.</string>
 </dict>
 </plist>

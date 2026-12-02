@@ -1,6 +1,16 @@
 #!/bin/bash
 # Quit a running copy so its bundle can be replaced.
-pkill -x VishyIslandPro 2>/dev/null
-for i in $(seq 1 30); do pgrep -x VishyIslandPro >/dev/null || break; sleep 0.1; done
-pkill -9 -x VishyIslandPro 2>/dev/null
+# Also quit and remove the pre-rename app ("Vishy Island Pro") if it is still installed.
+quit_exec() {
+  pkill -x "$1" 2>/dev/null
+  for i in $(seq 1 30); do pgrep -x "$1" >/dev/null || break; sleep 0.1; done
+  pkill -9 -x "$1" 2>/dev/null
+}
+quit_exec Halo
+quit_exec VishyIslandPro
+DEST="${2:-/Applications}"
+rm -rf "$DEST/Vishy Island Pro.app"
+if [ "$DEST" != "/Applications" ]; then
+  rm -rf "/Applications/Vishy Island Pro.app"
+fi
 exit 0

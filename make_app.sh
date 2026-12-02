@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Builds "Vishy Island Pro.app" from the Swift package.
-#   ./make_app.sh                    build ./Vishy Island Pro.app
+# Builds "Halo.app" from the Swift package.
+#   ./make_app.sh                    build ./Halo.app
 #   ./make_app.sh --install          also copy it to /Applications (or $INSTALL_DIR)
 #   ./make_app.sh --install --open   ...and launch it
 set -euo pipefail
 cd "$(dirname "$0")"
 
-EXEC_NAME="VishyIslandPro"
-BUNDLE="Vishy Island Pro.app"
+EXEC_NAME="Halo"
+BUNDLE="Halo.app"
 INSTALL=0
 OPEN=0
 for arg in "$@"; do
@@ -48,9 +48,9 @@ fi
 # A stable self-signed identity (kept outside the repo) keeps macOS
 # permissions (Accessibility, Full Disk Access, Automation) across rebuilds;
 # ad-hoc signatures change every build. Set SIGN_KEYCHAIN/SIGN_ID to override.
-SIGN_DIR="$HOME/Library/Application Support/VishyIslandPro-signing"
-SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-$SIGN_DIR/vip-signing.keychain-db}"
-SIGN_ID="${SIGN_ID:-Vishy Island Pro Local Signing}"
+SIGN_DIR="$HOME/Library/Application Support/Halo-signing"
+SIGN_KEYCHAIN="${SIGN_KEYCHAIN:-$SIGN_DIR/halo-signing.keychain-db}"
+SIGN_ID="${SIGN_ID:-Halo Local Signing}"
 if [[ -f "$SIGN_KEYCHAIN" && -f "$SIGN_DIR/pass" ]] \
    && security unlock-keychain -p "$(cat "$SIGN_DIR/pass")" "$SIGN_KEYCHAIN" 2>/dev/null \
    && codesign --force --deep --keychain "$SIGN_KEYCHAIN" -s "$SIGN_ID" "$BUNDLE" 2>/dev/null; then
@@ -66,8 +66,11 @@ if [[ $INSTALL -eq 1 ]]; then
   echo "==> Installing to $INSTALL_DIR..."
   mkdir -p "$INSTALL_DIR"
   pkill -x "$EXEC_NAME" 2>/dev/null || true
+  pkill -x VishyIslandPro 2>/dev/null || true
   sleep 0.5
   rm -rf "$INSTALL_DIR/$BUNDLE"
+  # Pre-rename app, so a local install doesn't leave two copies.
+  rm -rf "$INSTALL_DIR/Vishy Island Pro.app"
   cp -R "$BUNDLE" "$INSTALL_DIR/"
   TARGET="$INSTALL_DIR/$BUNDLE"
   # Nudge Finder/Dock to pick up a changed icon.

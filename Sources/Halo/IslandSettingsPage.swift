@@ -90,7 +90,7 @@ struct IslandSettingsPage: View {
             }
             HStack(spacing: 4) {
                 iconButton("gearshape", help: "More settings") { openFullSettings() }
-                iconButton("power", help: "Quit Vishy Island Pro") { NSApp.terminate(nil) }
+                iconButton("power", help: "Quit Halo") { NSApp.terminate(nil) }
             }
             .padding(.top, 2)
         }
@@ -160,7 +160,7 @@ struct IslandSettingsPage: View {
             toggleRow("Battery in header", "Battery % at the top of the open island",
                       "battery.100percent", .green, $prefs.headerBattery)
             divider
-            toggleRow("Launch at login", "Start Vishy Island Pro when you log in",
+            toggleRow("Launch at login", "Start Halo when you log in",
                       "power", .gray, $prefs.launchAtLogin)
             divider
             toggleRow("Standalone circles", "Only when the island is already showing something else — a second activity sits in a small menu-bar-sized circle. A single activity stays in the pill.",

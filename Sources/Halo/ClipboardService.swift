@@ -405,7 +405,7 @@ struct ImageThumb: @unchecked Sendable {
 /// is added/renamed). On an event it lists the folder once, at utility QoS,
 /// for new screenshot images. Idle cost is zero.
 final class ScreenshotWatcher: @unchecked Sendable {
-    static let queue = DispatchQueue(label: "com.vish.vishyislandpro.screenshots", qos: .utility)
+    static let queue = DispatchQueue(label: "com.halo.app.screenshots", qos: .utility)
     private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "tif"]
 
     private let folder: URL

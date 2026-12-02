@@ -44,7 +44,7 @@ enum LaunchAtLogin {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            NSLog("VishyIslandPro: launch at login change failed: \(error.localizedDescription)")
+            NSLog("Halo: launch at login change failed: \(error.localizedDescription)")
         }
         if SMAppService.mainApp.status == .requiresApproval {
             SMAppService.openSystemSettingsLoginItems()

@@ -29,7 +29,7 @@ final class MessagesWatcher: @unchecked Sendable {
         return true
     }
 
-    private let queue = DispatchQueue(label: "com.vish.vishyislandpro.chatdb", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.halo.app.chatdb", qos: .userInitiated)
     private let onText: @Sendable (IncomingText) -> Void
     private var sources: [DispatchSourceFileSystemObject] = []
     private var timer: DispatchSourceTimer?

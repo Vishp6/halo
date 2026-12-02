@@ -1,13 +1,13 @@
 import AppKit
 
-/// Tiny append-only log at ~/Library/Logs/VishyIslandPro.log. Only written on
+/// Tiny append-only log at ~/Library/Logs/Halo.log. Only written on
 /// rare events (song change, permission problems), never per frame.
 enum AppLog {
     private static let lock = NSLock()
 
     static func write(_ message: String) {
         let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/VishyIslandPro.log")
+            .appendingPathComponent("Library/Logs/Halo.log")
         let formatter = ISO8601DateFormatter()
         let line = "\(formatter.string(from: Date())) \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
@@ -23,7 +23,7 @@ enum AppLog {
     }
 }
 
-/// `Vishy Island Pro.app/Contents/MacOS/VishyIslandPro --diagnose` prints what
+/// `Halo.app/Contents/MacOS/Halo --diagnose` prints what
 /// this Mac supports and exits. It doesn't touch Music or Spotify.
 enum Diagnostics {
     @MainActor

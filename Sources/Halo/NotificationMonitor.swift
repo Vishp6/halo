@@ -50,7 +50,7 @@ final class NotificationMonitor: ObservableObject {
     /// Notification Center windows that existed before we started (widgets).
     private var knownWindows: [AXUIElement] = []
     private var newWindows: [AXUIElement] = []
-    private let scriptQueue = DispatchQueue(label: "com.vish.vishyislandpro.messages", qos: .userInitiated)
+    private let scriptQueue = DispatchQueue(label: "com.halo.app.messages", qos: .userInitiated)
     /// True while the database delivers and AX only assists.
     private var databasePrimary: Bool { database != nil }
 
@@ -902,7 +902,7 @@ final class NotificationDatabaseWatcher: @unchecked Sendable {
     }
     static var path: String { folder.appendingPathComponent("db").path }
 
-    private let queue = DispatchQueue(label: "com.vish.vishyislandpro.usernoted", qos: .utility)
+    private let queue = DispatchQueue(label: "com.halo.app.usernoted", qos: .utility)
     private let onRecord: @Sendable (NotificationRecord) -> Void
     private var stream: FSEventStreamRef?
     private var lastID: Int64 = 0

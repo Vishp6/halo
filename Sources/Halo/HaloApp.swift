@@ -4,7 +4,7 @@ import SwiftUI
 /// SwiftUI `App` only exists so we get a well-behaved, main-actor entry point.
 /// `Settings { EmptyView() }` is a placeholder scene that never opens a window.
 @main
-struct VishyIslandProApp: App {
+struct HaloApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {

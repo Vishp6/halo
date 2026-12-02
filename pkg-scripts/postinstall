@@ -1,7 +1,13 @@
 #!/bin/bash
 # $2 is the install location (/Applications). Relaunch for the logged-in user.
-APP="${2:-/Applications}/Vishy Island Pro.app"
-[ -d "$APP" ] || APP="/Applications/Vishy Island Pro.app"
+# Remove the pre-rename app so this install doesn't leave two copies.
+DEST="${2:-/Applications}"
+rm -rf "$DEST/Vishy Island Pro.app"
+if [ "$DEST" != "/Applications" ]; then
+  rm -rf "/Applications/Vishy Island Pro.app"
+fi
+APP="$DEST/Halo.app"
+[ -d "$APP" ] || APP="/Applications/Halo.app"
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null
 USER_NAME=$(stat -f %Su /dev/console)
 if [ -n "$USER_NAME" ] && [ "$USER_NAME" != "root" ]; then

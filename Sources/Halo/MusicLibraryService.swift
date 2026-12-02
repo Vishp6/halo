@@ -258,14 +258,14 @@ final class MusicLibraryService: ObservableObject {
 
     private static var cacheFolder: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let folder = base.appendingPathComponent("com.vish.vishyislandpro/playlists", isDirectory: true)
+        let folder = base.appendingPathComponent("com.halo.app/playlists", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }
 
     nonisolated private static func artworkURL(_ id: String) -> URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let folder = base.appendingPathComponent("com.vish.vishyislandpro/playlists", isDirectory: true)
+        let folder = base.appendingPathComponent("com.halo.app/playlists", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent("\(id).art")
     }

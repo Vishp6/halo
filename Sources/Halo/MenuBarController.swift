@@ -27,7 +27,7 @@ final class MenuBarController: NSObject {
         super.init()
 
         if let button = statusItem.button {
-            if let image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Vishy Island Pro") {
+            if let image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Halo") {
                 image.isTemplate = true
                 button.image = image
             } else {
@@ -85,7 +85,7 @@ final class MenuBarController: NSObject {
 
         menu.addItem(NSMenuItem.separator())
 
-        let quitItem = NSMenuItem(title: "Quit Vishy Island Pro", action: #selector(MenuBarController.quit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit Halo", action: #selector(MenuBarController.quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 

@@ -6,7 +6,7 @@ import SwiftUI
 /// Posted by the island's Settings tab, the Settings window and the menu to
 /// open the permissions setup window.
 extension Notification.Name {
-    static let showPermissionsSetup = Notification.Name("VishyIslandPro.showPermissionsSetup")
+    static let showPermissionsSetup = Notification.Name("Halo.showPermissionsSetup")
 }
 
 /// macOS doesn't let an installer pre-grant privacy permissions, so this is
@@ -85,7 +85,7 @@ final class PermissionCenter: ObservableObject {
     private var poll: Timer?
     private var skip = false
     private var cancelled = false
-    private let aeQueue = DispatchQueue(label: "com.vish.vishyislandpro.automation", qos: .userInitiated)
+    private let aeQueue = DispatchQueue(label: "com.halo.app.automation", qos: .userInitiated)
 
     init() {
         showAtLaunch = UserDefaults.standard.object(forKey: "setupShowAtLaunch") as? Bool ?? true
@@ -161,7 +161,7 @@ final class PermissionCenter: ObservableObject {
             guard let bundleID = item.bundleID else { return }
             launchQuietly(bundleID) { [weak self] in
                 self?.aeQueue.async {
-                    // Shows "Vishy Island Pro wants to control …" the first time.
+                    // Shows "Halo wants to control …" the first time.
                     let value = PermissionCenter.automationStatus(bundleID, ask: true)
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
@@ -289,7 +289,7 @@ struct PermissionsSetupView: View {
                     .resizable()
                     .frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Set up Vishy Island Pro")
+                    Text("Set up Halo")
                         .font(.title2.weight(.semibold))
                     Text("macOS asks for each permission separately. Click Grant all and approve each one; rows turn green as you go.")
                         .font(.callout)
@@ -326,7 +326,7 @@ struct PermissionsSetupView: View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.10)))
             }
 
-            Text("Full Disk Access and Accessibility are switched on in System Settings: find Vishy Island Pro in the list (or add it with +) and turn it on. If the app was rebuilt by hand, turn it off and on again.")
+            Text("Full Disk Access and Accessibility are switched on in System Settings: find Halo in the list (or add it with +) and turn it on. If the app was rebuilt by hand, turn it off and on again.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -413,7 +413,7 @@ final class PermissionsSetupController: NSObject, NSWindowDelegate {
         if window == nil {
             let view = PermissionsSetupView(center: center) { [weak self] in self?.window?.close() }
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "Vishy Island Pro Setup"
+            window.title = "Halo Setup"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self

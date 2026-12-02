@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Builds the app and packs it into VishyIslandPro.dmg (volume "Vishy Island Pro")
+# Builds the app and packs it into Halo.dmg (volume "Halo")
 # with an Applications shortcut and the app icon as the volume icon.
 set -euo pipefail
 cd "$(dirname "$0")"
-BUNDLE="Vishy Island Pro.app"
-VOLNAME="Vishy Island Pro"
-DMG="VishyIslandPro.dmg"
+BUNDLE="Halo.app"
+VOLNAME="Halo"
+DMG="Halo.dmg"
 ./make_app.sh
 
 STAGE="$(mktemp -d)"

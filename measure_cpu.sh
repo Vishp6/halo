@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Samples Vishy Island Pro's CPU and memory use.
+# Samples Halo's CPU and memory use.
 #   ./measure_cpu.sh            12 samples, 5 s apart (about 1 minute)
 #   ./measure_cpu.sh 20 3       20 samples, 3 s apart
 # Run it once with nothing playing (island collapsed), then again with music
@@ -7,9 +7,9 @@
 set -euo pipefail
 SAMPLES="${1:-12}"
 INTERVAL="${2:-5}"
-PID="$(pgrep -x VishyIslandPro || true)"
+PID="$(pgrep -x Halo || true)"
 if [[ -z "$PID" ]]; then
-  echo "Vishy Island Pro isn't running. Open it first." >&2
+  echo "Halo isn't running. Open it first." >&2
   exit 1
 fi
 echo "PID $PID: $SAMPLES samples every ${INTERVAL}s"

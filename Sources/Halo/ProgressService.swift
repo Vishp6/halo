@@ -13,7 +13,7 @@ final class ProgressService: ObservableObject {
 
     private var timer: AnyCancellable?
     private var started = false
-    private let queue = DispatchQueue(label: "com.vish.vishyislandpro.progress", qos: .utility)
+    private let queue = DispatchQueue(label: "com.halo.app.progress", qos: .utility)
 
     func start() {
         guard !started else { return }

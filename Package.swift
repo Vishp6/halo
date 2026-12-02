@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "VishyIslandPro",
+    name: "Halo",
     platforms: [
         .macOS(.v13)
     ],
     targets: [
         .executableTarget(
-            name: "VishyIslandPro",
-            path: "Sources/VishyIslandPro",
+            name: "Halo",
+            path: "Sources/Halo",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),

@@ -368,7 +368,7 @@ enum PlayerSnapshot: Sendable {
 /// Compiles each script once and runs it on a single serial queue.
 /// Only touch `execute` from `queue`.
 final class AppleScriptRunner: @unchecked Sendable {
-    let queue = DispatchQueue(label: "com.vish.vishyislandpro.applescript", qos: .background)
+    let queue = DispatchQueue(label: "com.halo.app.applescript", qos: .background)
     private var cache: [String: NSAppleScript] = [:]
 
     func execute(_ source: String) -> (descriptor: NSAppleEventDescriptor?, errorNumber: Int?) {

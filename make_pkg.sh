@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Builds "Update Vishy Island Pro.pkg": installs the app into /Applications
-# (replacing any older copy, same bundle id so settings carry over), quitting
-# the running app first and relaunching it afterwards. For people on a
-# version without the built-in updater. Expects the app to be built already
-# (./make_app.sh or ./make_dmg.sh).
+# Builds "Update Halo.pkg": installs the app into /Applications
+# (replacing any older copy, and removing a leftover "Vishy Island Pro.app"),
+# quitting the running app first and relaunching it afterwards. For people
+# on a version without the built-in updater. Expects the app to be built
+# already (./make_app.sh or ./make_dmg.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
-BUNDLE="Vishy Island Pro.app"
+BUNDLE="Halo.app"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$BUNDLE/Contents/Info.plist")
-PKG="Update Vishy Island Pro.pkg"
+PKG="Update Halo.pkg"
 ROOT="$(mktemp -d)"
 ditto "$BUNDLE" "$ROOT/$BUNDLE"
 xattr -cr "$ROOT/$BUNDLE"
@@ -20,7 +20,7 @@ pkgbuild --analyze --root "$ROOT" "$COMP" >/dev/null
 /usr/libexec/PlistBuddy -c "Add :0:BundleIsRelocatable bool false" "$COMP"
 rm -f "$PKG"
 pkgbuild --root "$ROOT" --component-plist "$COMP" --scripts pkg-scripts \
-  --identifier com.vish.vishyislandpro.pkg --version "$VERSION" \
+  --identifier com.halo.app.pkg --version "$VERSION" \
   --install-location /Applications "$PKG" >/dev/null
 rm -rf "$ROOT" "$COMP"
 echo "Done: $PWD/$PKG"

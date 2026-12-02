@@ -5,15 +5,15 @@ import Foundation
 /// Where updates come from. Change these in one place.
 ///
 /// The app reads a small JSON feed (written by make_release.sh):
-///   {"version":"1.2","build":3,"url":".../VishyIslandPro.dmg",
+///   {"version":"1.2","build":3,"url":".../Halo.dmg",
 ///    "size":3500000,"sha256":"…","notes":"…"}
 /// Primary: the `update.json` asset of the latest GitHub release.
 /// Fallback (works before the first release is published): `update.json`
 /// on the repo's main branch. A `updateFeedURL` user default overrides both
 /// (used for testing with a file:// feed).
 enum UpdateConfig {
-    /// <owner>/<repo> on GitHub. Set the owner to Vish's GitHub username.
-    static let githubRepo = "Vishp6/vishy-island-pro"
+    /// GitHub owner/repo that hosts releases.
+    static let githubRepo = "Vishp6/halo"
     static var primaryFeed: URL {
         URL(string: "https://github.com/\(githubRepo)/releases/latest/download/update.json")!
     }
@@ -27,7 +27,7 @@ enum UpdateConfig {
         }
         return [primaryFeed, fallbackFeed]
     }
-    static let bundleID = "com.vish.vishyislandpro"
+    static let bundleID = "com.halo.app"
 }
 
 struct UpdateInfo: Codable, Equatable, Sendable {
@@ -48,7 +48,7 @@ enum UpdateError: LocalizedError {
         case .sizeMismatch(let want, let got): return "Download size is wrong (\(got) bytes, expected \(want))."
         case .hashMismatch: return "Download doesn't match its SHA-256 checksum."
         case .mount(let why): return "Couldn't open the update disk image (\(why))."
-        case .noApp: return "The update disk image has no Vishy Island Pro app."
+        case .noApp: return "The update disk image has no Halo app."
         case .wrongApp(let why): return "The app in the update isn't right (\(why))."
         case .install(let why): return "Couldn't start the installer (\(why))."
         }
@@ -70,7 +70,7 @@ enum UpdateEngine {
         for url in UpdateConfig.feeds {
             do {
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-                request.setValue("VishyIslandPro/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+                request.setValue("Halo/\(currentVersion)", forHTTPHeaderField: "User-Agent")
                 let (data, response) = try await URLSession.shared.data(for: request)
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                     last = "HTTP \(http.statusCode) from \(url.host ?? url.path)"
@@ -100,7 +100,7 @@ enum UpdateEngine {
     static func download(_ info: UpdateInfo) async throws -> URL {
         guard let url = URL(string: info.url) else { throw UpdateError.feed("bad download URL") }
         let work = try workDirectory()
-        let dest = work.appendingPathComponent("VishyIslandPro-\(info.version).dmg")
+        let dest = work.appendingPathComponent("Halo-\(info.version).dmg")
         try? FileManager.default.removeItem(at: dest)
         if url.isFileURL {
             try FileManager.default.copyItem(at: url, to: dest)
@@ -166,10 +166,10 @@ enum UpdateEngine {
         let work = try workDirectory()
         let script = work.appendingPathComponent("install-update.sh")
         let log = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/VishyIslandPro-update.log").path
+            .appendingPathComponent("Library/Logs/Halo-update.log").path
         let body = """
         #!/bin/bash
-        # Vishy Island Pro updater helper: wait, replace, relaunch.
+        # Halo updater helper: wait, replace, relaunch.
         PID="$1"; NEW="$2"; TARGET="$3"
         exec >>"\(log)" 2>&1
         echo "$(date) updating $TARGET (pid $PID)"
@@ -200,7 +200,7 @@ enum UpdateEngine {
     }
 
     static func workDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("VishyIslandProUpdate", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HaloUpdate", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -219,7 +219,7 @@ enum UpdateEngine {
         return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 
-    /// `VishyIslandPro --update-test`: check, download, verify, stage and
+    /// `Halo --update-test`: check, download, verify, stage and
     /// install exactly like the Install button, then exit (the helper
     /// relaunches the new version). Uses the `updateFeedURL` default if set.
     static func commandLineTest() async -> Int32 {
@@ -317,7 +317,7 @@ final class Updater: ObservableObject {
                     if userInitiated { promptInstall(info) }
                 } else {
                     state = .upToDate
-                    if userInitiated { alert("You're up to date", "Vishy Island Pro \(UpdateEngine.currentVersion) is the latest version.") }
+                    if userInitiated { alert("You're up to date", "Halo \(UpdateEngine.currentVersion) is the latest version.") }
                 }
             } catch {
                 state = .failed(error.localizedDescription)
@@ -359,7 +359,7 @@ final class Updater: ObservableObject {
 
     private func promptInstall(_ info: UpdateInfo) {
         let alert = NSAlert()
-        alert.messageText = "Vishy Island Pro \(info.version) is available"
+        alert.messageText = "Halo \(info.version) is available"
         alert.informativeText = (info.notes.map { $0 + "\n\n" } ?? "")
             + "You have \(UpdateEngine.currentVersion). Install now? The app will restart."
         alert.addButton(withTitle: "Install and Restart")
