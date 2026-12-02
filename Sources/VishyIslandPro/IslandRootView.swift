@@ -26,8 +26,10 @@ struct IslandRootView: View {
 
     var body: some View {
         let geometry = model.geometry
-        let mode = model.mode
-        let drag = model.dragProgress
+        let fromCircle = model.expandFromCircle != nil
+        // The main island stays the compact pill while a panel grows out of a circle.
+        let mode = fromCircle ? model.collapsedMode : model.mode
+        let drag = fromCircle ? nil : model.dragProgress
         let size = model.displayedSize
         let radii = model.displayedRadii
         let shape = IslandShape(topRadius: radii.top, bottomRadius: radii.bottom, floating: !geometry.hasNotch)
@@ -120,14 +122,21 @@ struct IslandRootView: View {
                 let originX = geometry.centerX - IslandGeometry.panelWidth / 2
                 let screenTop = geometry.screenFrame.maxY
                 ForEach(model.satelliteFrames(), id: \.0.id) { pair in
-                    SatelliteView(item: pair.0, highlighted: model.hoveredSatellite?.id == pair.0.id)
-                        .position(x: pair.1.midX - originX,
-                                  y: screenTop - pair.1.midY)
-                        .onTapGesture { model.selectSatellite(pair.0) }
+                    if pair.0.id != model.focusedSatellite?.id {
+                        SatelliteView(item: pair.0, highlighted: model.hoveredSatellite?.id == pair.0.id)
+                            .position(x: pair.1.midX - originX,
+                                      y: screenTop - pair.1.midY)
+                            .onTapGesture { model.selectSatellite(pair.0) }
+                    }
                 }
             }
+            if fromCircle {
+                circleMorphPanel(geometry: geometry, namespace: namespace)
+            }
         }
-        .animation(IslandRootView.animation(for: mode), value: mode)
+        .animation(fromCircle ? IslandModel.circleMorphAnimation : IslandRootView.animation(for: mode), value: mode)
+        .animation(IslandModel.circleMorphAnimation, value: model.isExpanded)
+        .animation(IslandModel.circleMorphAnimation, value: model.circleMorphProgress)
         .animation(.spring(response: 0.3, dampingFraction: 0.62), value: model.isHovering)
         .animation(.spring(response: 0.4, dampingFraction: 0.74), value: model.notificationExpanded)
         .animation(.spring(response: 0.22, dampingFraction: 0.55), value: model.nudge)
@@ -136,6 +145,41 @@ struct IslandRootView: View {
         .onExitCommand {
             model.collapse()
         }
+    }
+
+    /// A panel that spring-morphs out of (and back into) a standalone circle.
+    /// The main compact pill is drawn separately and does not move.
+    @ViewBuilder
+    private func circleMorphPanel(geometry: IslandGeometry, namespace: Namespace.ID) -> some View {
+        let progress = model.circleMorphProgress
+        let size = model.circleMorphSize
+        let radii = model.circleMorphRadii
+        let shape = IslandShape(topRadius: radii.top, bottomRadius: radii.bottom, floating: true)
+        let offset = model.islandOffset
+        let inset = model.contentInset(for: .expanded)
+        ZStack(alignment: .top) {
+            shape.fill(Color.black)
+            if progress < 0.55, let sat = model.focusedSatellite {
+                Image(systemName: sat.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: sat.tint))
+                    .frame(width: IslandModel.satelliteSize, height: IslandModel.satelliteSize)
+                    .opacity(Double(max(0, 1 - progress * 2.2)))
+                    .allowsHitTesting(false)
+            }
+            if progress > 0.12 {
+                content(mode: .expanded, geometry: geometry, inset: inset, ns: namespace)
+                    .opacity(Double(min(1, max(0, (progress - 0.12) / 0.6))))
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .clipShape(shape)
+        .contentShape(shape)
+        .shadow(color: Color.black.opacity(0.45), radius: 12 + 10 * progress, x: 0, y: 3 + 3 * progress)
+        .padding(.top, geometry.topOffset)
+        .offset(x: offset.width, y: offset.height)
+        .animation(IslandModel.circleMorphAnimation, value: model.isExpanded)
+        .animation(IslandModel.circleMorphAnimation, value: progress)
     }
 
     /// Bouncy when opening, a firmer spring when closing or shrinking.
@@ -212,7 +256,8 @@ struct IslandRootView: View {
             ExpandedView(model: model, nowPlaying: nowPlaying, timer: timer, battery: battery,
                          clipboard: clipboard, controls: controls, quickApps: quickApps,
                          library: library, prefs: prefs, openSettings: openSettings, geometry: geometry, inset: inset, namespace: ns)
-                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+                .transition(model.expandFromCircle != nil ? .notificationContent
+                            : .opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
         }
     }
 }

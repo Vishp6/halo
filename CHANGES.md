@@ -22,6 +22,13 @@
   panel too). Clicking the main island opens whatever is in the pill.
   Each circle has its own 22 pt hit area (plus a little padding) so
   clicks and hover don't fall through to the island or the app behind it.
+- **Circle panels grow from the circle.** Opening a standalone circle
+  spring-morphs the panel out of that circle's position and shape (the
+  same spring as a notification pop-out; content fades in after the
+  shape). Closing shrinks it back into the circle. The main island still
+  morphs from the pill, and stays put while a circle panel is open.
+  Reduce Motion falls back to a fade. Applies to timer, Focus, progress,
+  privacy and live-activity circles.
 - **Live activities.** Ride and delivery ETAs, sports scores and flight
   status parsed from notification text linger as circles beside the notch
   (up to 30 minutes). A Calendar countdown to your next event (next 12

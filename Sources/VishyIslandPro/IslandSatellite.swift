@@ -41,7 +41,12 @@ extension IslandModel {
     func hitTestRect() -> CGRect {
         var rect = pillScreenRect().insetBy(dx: -4, dy: -4)
         let pad = IslandModel.satelliteHitPadding
-        for r in satelliteScreenRects() { rect = rect.union(r.insetBy(dx: -pad, dy: -pad)) }
+        if let morph = circleMorphScreenRect() {
+            rect = rect.union(morph.insetBy(dx: -4, dy: -4))
+        }
+        if !isExpanded {
+            for r in satelliteScreenRects() { rect = rect.union(r.insetBy(dx: -pad, dy: -pad)) }
+        }
         return rect
     }
 
@@ -71,7 +76,10 @@ extension IslandModel {
 
     func satellite(at screenPoint: NSPoint) -> IslandSatellite? {
         let pad = IslandModel.satelliteHitPadding
-        return satelliteFrames().last { $0.1.insetBy(dx: -pad, dy: -pad).contains(screenPoint) }?.0
+        return satelliteFrames().last { item, rect in
+            if item.id == focusedSatellite?.id, expandFromCircle != nil { return false }
+            return rect.insetBy(dx: -pad, dy: -pad).contains(screenPoint)
+        }?.0
     }
 
     func tab(for item: IslandSatellite) -> IslandTab {
@@ -83,10 +91,32 @@ extension IslandModel {
         }
     }
 
-    /// Clicking a satellite opens that activity's own expanded panel.
+    /// Clicking a satellite opens that activity's own expanded panel,
+    /// spring-morphing out of the circle itself. Reduce Motion just fades.
     func selectSatellite(_ item: IslandSatellite) {
         AppLog.write("island: opened \(item.title) from its circle")
-        expand(tab: tab(for: item), satellite: item)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            expandFromCircle = nil
+            withAnimation(.easeInOut(duration: 0.22)) {
+                expand(tab: tab(for: item), satellite: item)
+            }
+            return
+        }
+        let rect = satelliteFrames().first(where: { $0.0.id == item.id })?.1
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            focusedSatellite = item
+            expandFromCircle = rect
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            MainActor.assumeIsolated {
+                withAnimation(IslandModel.circleMorphAnimation) {
+                    self.expand(tab: self.tab(for: item), satellite: item)
+                }
+            }
+        }
     }
 }
 

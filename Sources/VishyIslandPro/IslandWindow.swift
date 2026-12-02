@@ -538,7 +538,7 @@ final class IslandWindowController {
     }
 
     private func inHeaderStrip() -> Bool {
-        let rect = model.pillScreenRect()
+        let rect = model.circleMorphScreenRect() ?? model.pillScreenRect()
         return NSEvent.mouseLocation.y >= rect.maxY - model.geometry.compactHeight
     }
 }

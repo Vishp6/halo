@@ -263,6 +263,11 @@ final class IslandModel: ObservableObject {
     @Published var focusedSatellite: IslandSatellite? = nil
     /// The circle currently under the pointer, if any.
     @Published var hoveredSatellite: IslandSatellite? = nil
+    /// Screen rect of the circle a panel is morphing from or back into.
+    /// Nil means the expanded panel morphs from the main pill, as usual.
+    @Published var expandFromCircle: CGRect? = nil
+    /// Cancels the delayed cleanup that drops expandFromCircle after a close.
+    private var morphCleanupTask: Task<Void, Never>?
     /// Frontmost-app context (slides, a call, a download…) shown in the compact island.
     @Published var contextBanner: ContextBanner?
     @Published var contextKind: ContextService.Kind?
@@ -387,16 +392,75 @@ final class IslandModel: ObservableObject {
     private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 
     /// The size on screen right now: the mode's size, or in between while dragging.
+    /// When a panel is morphing from a circle, the main island stays the compact pill.
     var displayedSize: CGSize {
+        if expandFromCircle != nil {
+            return size(for: hasLiveContent ? .compact : collapsedMode)
+        }
         guard let p = dragProgress else { return size(for: mode) }
         let a = size(for: collapsedMode), b = size(for: .expanded)
         return CGSize(width: IslandModel.lerp(a.width, b.width, p), height: IslandModel.lerp(a.height, b.height, p))
     }
 
     var displayedRadii: (top: CGFloat, bottom: CGFloat) {
+        if expandFromCircle != nil {
+            return radii(for: hasLiveContent ? .compact : collapsedMode)
+        }
         guard let p = dragProgress else { return radii(for: mode) }
         let a = radii(for: collapsedMode), b = radii(for: .expanded)
         return (IslandModel.lerp(a.top, b.top, p), IslandModel.lerp(a.bottom, b.bottom, p))
+    }
+
+    /// 0 = still the 22 pt circle, 1 = fully expanded panel.
+    var circleMorphProgress: CGFloat {
+        if expandFromCircle == nil { return isExpanded ? 1 : 0 }
+        if let p = dragProgress { return p }
+        return isExpanded ? 1 : 0
+    }
+
+    /// Size of the panel that grows out of (or shrinks back into) a circle.
+    var circleMorphSize: CGSize {
+        let circle = CGSize(width: IslandModel.satelliteSize, height: IslandModel.satelliteSize)
+        let open = size(for: .expanded)
+        let p = circleMorphProgress
+        return CGSize(width: IslandModel.lerp(circle.width, open.width, p),
+                      height: IslandModel.lerp(circle.height, open.height, p))
+    }
+
+    var circleMorphRadii: (top: CGFloat, bottom: CGFloat) {
+        let r = IslandModel.satelliteSize / 2
+        let open = radii(for: .expanded)
+        let p = circleMorphProgress
+        return (IslandModel.lerp(r, open.top, p), IslandModel.lerp(r, open.bottom, p))
+    }
+
+    /// Offset of the morphing panel from the top-center of the island canvas.
+    /// At progress 0 the panel is centered on the source circle; at 1 it sits
+    /// in the usual expanded position (centered on the notch).
+    var islandOffset: CGSize {
+        guard let rect = expandFromCircle else { return .zero }
+        let p = circleMorphProgress
+        let dx = rect.midX - geometry.centerX
+        let dy = (geometry.compactHeight - IslandModel.satelliteSize) / 2
+        return CGSize(width: dx * (1 - p), height: dy * (1 - p))
+    }
+
+    /// Screen rect of the panel that's morphing from a circle (for hit testing).
+    func circleMorphScreenRect() -> CGRect? {
+        guard expandFromCircle != nil else { return nil }
+        let s = circleMorphSize
+        let off = islandOffset
+        return CGRect(x: geometry.centerX + off.width - s.width / 2,
+                      y: geometry.screenFrame.maxY - geometry.topOffset - off.height - s.height,
+                      width: s.width, height: s.height)
+    }
+
+    /// Same spring as a notification pop-out. Reduce Motion falls back to a fade.
+    static var circleMorphAnimation: Animation {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            return .easeInOut(duration: 0.22)
+        }
+        return .spring(response: 0.42, dampingFraction: 0.76)
     }
 
     /// A vertical two-finger swipe started on the island.
@@ -450,6 +514,16 @@ final class IslandModel: ObservableObject {
 
     func expand(tab: IslandTab? = nil, satellite: IslandSatellite? = nil) {
         guard cleanRemaining == nil else { return }
+        morphCleanupTask?.cancel()
+        if let satellite {
+            if expandFromCircle == nil,
+               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+               let rect = satelliteFrames().first(where: { $0.0.id == satellite.id })?.1 {
+                expandFromCircle = rect
+            }
+        } else {
+            expandFromCircle = nil
+        }
         if let tab {
             selectedTab = tab
             focusedSatellite = satellite
@@ -477,6 +551,29 @@ final class IslandModel: ObservableObject {
         }
         guard isExpanded else { return }
         isExpanded = false
+        finishCircleMorphAfterClose()
+    }
+
+    /// After the shrink-back animation, drop the circle origin so the main
+    /// island is just the pill again and the static circle can reappear.
+    private func finishCircleMorphAfterClose() {
+        morphCleanupTask?.cancel()
+        guard expandFromCircle != nil else {
+            focusedSatellite = nil
+            return
+        }
+        morphCleanupTask = Task { @MainActor [weak self] in
+            let ns: UInt64 = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                ? 220_000_000 : 500_000_000
+            try? await Task.sleep(nanoseconds: ns)
+            guard let self, !Task.isCancelled, !self.isExpanded else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                self.expandFromCircle = nil
+                self.focusedSatellite = nil
+            }
+        }
     }
 
     func post(_ activity: LiveActivity, showPop: Bool = true, duration: TimeInterval = 3.5) {
