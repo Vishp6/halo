@@ -30,6 +30,7 @@ struct IslandSatellite: Identifiable, Equatable {
 extension IslandModel {
     static let satelliteSize: CGFloat = 22
     static let satelliteGap: CGFloat = 8
+    static let satelliteHitPadding: CGFloat = 6
 
     /// Screen rectangles of every satellite, used for hit testing.
     func satelliteScreenRects() -> [CGRect] {
@@ -39,7 +40,8 @@ extension IslandModel {
     /// The pill plus every satellite, with a little padding.
     func hitTestRect() -> CGRect {
         var rect = pillScreenRect().insetBy(dx: -4, dy: -4)
-        for r in satelliteScreenRects() { rect = rect.union(r.insetBy(dx: -4, dy: -4)) }
+        let pad = IslandModel.satelliteHitPadding
+        for r in satelliteScreenRects() { rect = rect.union(r.insetBy(dx: -pad, dy: -pad)) }
         return rect
     }
 
@@ -68,20 +70,23 @@ extension IslandModel {
     }
 
     func satellite(at screenPoint: NSPoint) -> IslandSatellite? {
-        satelliteFrames().last { $0.1.insetBy(dx: -4, dy: -4).contains(screenPoint) }?.0
+        let pad = IslandModel.satelliteHitPadding
+        return satelliteFrames().last { $0.1.insetBy(dx: -pad, dy: -pad).contains(screenPoint) }?.0
     }
 
-    /// Clicking a satellite opens the matching tab, or a short live activity.
-    func selectSatellite(_ item: IslandSatellite) {
+    func tab(for item: IslandSatellite) -> IslandTab {
         switch item.kind {
-        case .focus, .timer:
-            selectedTab = .timer
-            expand()
+        case .focus, .timer: return .timer
         case .progress, .calendar, .ride, .sports, .flight, .bluetooth,
              .privacyMic, .privacyCamera, .privacyScreen:
-            post(LiveActivity(symbol: item.symbol, tint: Color(nsColor: item.tint),
-                              title: item.title, subtitle: item.subtitle.isEmpty ? (item.appName ?? "") : item.subtitle))
+            return .activity
         }
+    }
+
+    /// Clicking a satellite opens that activity's own expanded panel.
+    func selectSatellite(_ item: IslandSatellite) {
+        AppLog.write("island: opened \(item.title) from its circle")
+        expand(tab: tab(for: item), satellite: item)
     }
 }
 
@@ -89,9 +94,11 @@ extension IslandModel {
 struct SatelliteView: View {
     let item: IslandSatellite
     var diameter: CGFloat = IslandModel.satelliteSize
+    var highlighted = false
 
     var body: some View {
         let color = Color(nsColor: item.tint)
+        let pad = IslandModel.satelliteHitPadding
         ZStack {
             Circle().fill(Color.black)
             // Flat track — no glow, blur or shadow.
@@ -107,6 +114,10 @@ struct SatelliteView: View {
                 .foregroundStyle(color)
         }
         .frame(width: diameter, height: diameter)
+        .scaleEffect(highlighted ? 1.08 : 1)
+        .animation(.easeOut(duration: 0.12), value: highlighted)
+        .padding(pad)
+        .contentShape(Circle())
         .help(item.subtitle.isEmpty ? item.title : "\(item.title): \(item.subtitle)")
         .accessibilityLabel(item.title)
     }

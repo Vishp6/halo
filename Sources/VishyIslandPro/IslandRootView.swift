@@ -120,7 +120,7 @@ struct IslandRootView: View {
                 let originX = geometry.centerX - IslandGeometry.panelWidth / 2
                 let screenTop = geometry.screenFrame.maxY
                 ForEach(model.satelliteFrames(), id: \.0.id) { pair in
-                    SatelliteView(item: pair.0)
+                    SatelliteView(item: pair.0, highlighted: model.hoveredSatellite?.id == pair.0.id)
                         .position(x: pair.1.midX - originX,
                                   y: screenTop - pair.1.midY)
                         .onTapGesture { model.selectSatellite(pair.0) }

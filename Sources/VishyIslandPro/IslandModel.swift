@@ -51,13 +51,14 @@ struct HUDState: Equatable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case context, media, library, timer, apps, clipboard, controls, battery, recent, settings
+    case context, activity, media, library, timer, apps, clipboard, controls, battery, recent, settings
 
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
         case .context: return "rectangle.on.rectangle"
+        case .activity: return "circle"
         case .media: return "music.note"
         case .library: return "music.note.list"
         case .timer: return "timer"
@@ -73,6 +74,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .context: return "Now"
+        case .activity: return "Activity"
         case .media: return "Now Playing"
         case .library: return "Library"
         case .timer: return "Timer"
@@ -245,6 +247,7 @@ final class IslandModel: ObservableObject {
     var visibleTabs: [IslandTab] {
         IslandTab.allCases.filter { tab in
             if tab == .context { return isPresenting || contextKind == .call || contextBanner != nil && contextKind != .music }
+            if tab == .activity { return focusedSatellite != nil }
             return tab == .settings || (!hiddenTabs.contains(tab) && (tab != .apps || quickAppsEnabled))
         }
     }
@@ -256,6 +259,10 @@ final class IslandModel: ObservableObject {
     /// When a lone activity (a download, privacy indicator, calendar event…)
     /// occupies the compact pill instead of a circle.
     @Published var pillActivity: IslandSatellite? = nil
+    /// The satellite (or pill activity) whose own panel is showing.
+    @Published var focusedSatellite: IslandSatellite? = nil
+    /// The circle currently under the pointer, if any.
+    @Published var hoveredSatellite: IslandSatellite? = nil
     /// Frontmost-app context (slides, a call, a download…) shown in the compact island.
     @Published var contextBanner: ContextBanner?
     @Published var contextKind: ContextService.Kind?
@@ -441,9 +448,15 @@ final class IslandModel: ObservableObject {
         if isExpanded { collapse() } else { expand() }
     }
 
-    func expand() {
+    func expand(tab: IslandTab? = nil, satellite: IslandSatellite? = nil) {
         guard cleanRemaining == nil else { return }
-        if let tab = preferredTab?() { selectedTab = tab }
+        if let tab {
+            selectedTab = tab
+            focusedSatellite = satellite
+        } else if let preferred = preferredTab?() {
+            selectedTab = preferred
+            focusedSatellite = preferred == .activity ? pillActivity : nil
+        }
         if !visibleTabs.contains(selectedTab) { selectedTab = visibleTabs.first ?? .settings }
         dismissTask?.cancel()
         hudTask?.cancel()

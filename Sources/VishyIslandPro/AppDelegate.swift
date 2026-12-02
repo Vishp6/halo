@@ -63,12 +63,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Which tab to show when the island is opened.
-        model.preferredTab = { [weak nowPlaying, weak timer, weak context] in
+        // Match whatever is actually shown in the compact pill, so clicking
+        // the island opens that activity (a satellite click uses its own tab).
+        model.preferredTab = { [weak nowPlaying, weak timer, weak context, weak model] in
             if let context, context.isPresenting { return .context }
+            if nowPlaying?.info?.isPlaying == true { return .media }
+            if let timer, timer.state != .idle { return .timer }
             if let context, context.kind == .call, context.hasContent { return .context }
             if let context, (context.kind == .code || context.kind == .browser), context.hasContent { return .context }
-            if let timer, timer.state != .idle { return .timer }
-            if let info = nowPlaying?.info, info.isPlaying { return .media }
+            if model?.pillActivity != nil { return .activity }
             if nowPlaying?.info != nil { return .media }
             return .battery
         }
@@ -504,6 +507,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 controls?.setOpen(open)
             }
             .store(in: &cancellables)
+
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--expand-tab=") }) {
+            let raw = String(arg.dropFirst("--expand-tab=".count))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak model] in
+                guard let model else { return }
+                switch raw {
+                case "timer", "focus", "activity":
+                    if let sat = model.satellites.first(where: { $0.kind == .focus || $0.kind == .timer }) {
+                        model.selectSatellite(sat)
+                    } else {
+                        model.expand(tab: .timer)
+                    }
+                case "media":
+                    model.expand(tab: .media)
+                case "pill":
+                    model.expand()
+                default:
+                    break
+                }
+                AppLog.write("island: expanded tab \(raw)")
+            }
+        }
 
         self.model = model
         self.nowPlaying = nowPlaying

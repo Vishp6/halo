@@ -63,6 +63,8 @@ struct ExpandedView: View {
             default: return "Now"
             }
         }
+        if model.selectedTab == .timer, timer.isFocus { return "Focus" }
+        if model.selectedTab == .activity { return model.focusedSatellite?.title ?? "Activity" }
         return model.selectedTab.title
     }
 
@@ -122,6 +124,8 @@ struct ExpandedView: View {
         switch model.selectedTab {
         case .context:
             ContextPage(model: model)
+        case .activity:
+            SatellitePage(item: model.focusedSatellite)
         case .media:
             MediaPage(nowPlaying: nowPlaying, animate: model.canAnimate, namespace: namespace)
         case .library:
@@ -557,7 +561,13 @@ struct TimerPage: View {
                         timer.startFocus()
                     }
                     .help("25-minute Focus session: mutes notification pop-outs (calls still come through)")
-                    PillButton(title: "Reset", symbol: "arrow.counterclockwise") {
+                    if timer.state != .idle {
+                        PillButton(title: "5 min", symbol: "plus") {
+                            timer.add(minutes: 5)
+                        }
+                    }
+                    PillButton(title: timer.state == .idle ? "Reset" : "End",
+                               symbol: timer.state == .idle ? "arrow.counterclockwise" : "xmark") {
                         timer.reset()
                     }
                     .disabled(timer.state == .idle)
@@ -676,6 +686,64 @@ struct RecentPage: View {
     }
 }
 
+
+
+
+// MARK: - Satellite / live activity panel
+
+@MainActor
+struct SatellitePage: View {
+    let item: IslandSatellite?
+
+    var body: some View {
+        if let item {
+            let color = Color(nsColor: item.tint)
+            HStack(alignment: .center, spacing: 18) {
+                ZStack {
+                    Circle()
+                        .stroke(color.opacity(0.22), lineWidth: 5)
+                    if let progress = item.progress {
+                        Circle()
+                            .trim(from: 0, to: max(0.03, min(1, progress)))
+                            .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(color)
+                }
+                .frame(width: 84, height: 84)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(2)
+                    if !item.subtitle.isEmpty {
+                        Text(item.subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.7))
+                            .lineLimit(2)
+                    }
+                    if let progress = item.progress {
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(color)
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("No activity")
+                    .font(.system(size: 14, weight: .semibold))
+                Text("Live activities appear here when you open their circle.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.white.opacity(0.6))
+            }
+        }
+    }
+}
 
 // MARK: - Context (presentation, call, build, download)
 

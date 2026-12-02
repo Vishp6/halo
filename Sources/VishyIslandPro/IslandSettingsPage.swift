@@ -177,7 +177,7 @@ struct IslandSettingsPage: View {
                 }
             }
         case .tabs:
-            let tabs = IslandTab.allCases.filter { $0 != .settings && $0 != .context }
+            let tabs = IslandTab.allCases.filter { $0 != .settings && $0 != .context && $0 != .activity }
             ForEach(tabs) { tab in
                 toggleRow("\(tab.title) tab", tabSubtitle(tab), tab.symbol, .indigo, prefs.tabShown(tab))
                 divider
@@ -429,6 +429,7 @@ struct IslandSettingsPage: View {
     private func tabSubtitle(_ tab: IslandTab) -> String {
         switch tab {
         case .context: return "Slideshow, a call, a build or a download"
+        case .activity: return "A download, privacy indicator or live activity"
         case .media: return "Song, artwork and controls"
         case .library: return "Up Next, playlists and search"
         case .timer: return "Countdown timer"

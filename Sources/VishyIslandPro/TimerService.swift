@@ -60,6 +60,15 @@ final class TimerService: ObservableObject {
         if self.remaining > 0 { run() } else { reset() }
     }
 
+    /// Lengthen a running or paused session without restarting it.
+    func add(minutes: Int) {
+        guard state != .idle else { return }
+        let extra = TimeInterval(max(1, minutes) * 60)
+        remaining += extra
+        total += extra
+        if state == .running { run() }
+    }
+
     func toggle() {
         switch state {
         case .running: pause()

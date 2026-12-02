@@ -16,6 +16,12 @@
   timer session stays in the pill with no circle. Privacy, downloads,
   calendar and live notices follow the same rule. Turn circles off in
   Settings › Island.
+- **Click what you see.** Clicking a standalone circle opens that
+  activity's own panel (Focus/timer with time left, pause/resume, +5 min
+  and end; a download, privacy indicator or live activity gets its own
+  panel too). Clicking the main island opens whatever is in the pill.
+  Each circle has its own 22 pt hit area (plus a little padding) so
+  clicks and hover don't fall through to the island or the app behind it.
 - **Live activities.** Ride and delivery ETAs, sports scores and flight
   status parsed from notification text linger as circles beside the notch
   (up to 30 minutes). A Calendar countdown to your next event (next 12

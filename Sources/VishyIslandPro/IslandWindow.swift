@@ -26,8 +26,34 @@ final class IslandPanel: NSPanel {
 }
 
 /// Lets the first click on an inactive panel go straight to SwiftUI.
+/// hitTest returns nil outside the pill and circles so those clicks pass
+/// through to the menu bar or app behind, without toggling ignoresMouseEvents
+/// (which missed the first click if no mouse-moved event had arrived yet).
 final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    var shouldAcceptClick: ((NSPoint) -> Bool)?
+    /// Return true if the screen-point click was handled (a satellite).
+    var onMouseDown: ((NSPoint) -> Bool)?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let shouldAcceptClick else { return super.hitTest(point) }
+        // mouseLocation is screen y-up and stays correct even if this view is flipped.
+        if shouldAcceptClick(NSEvent.mouseLocation) { return super.hitTest(point) }
+        if let window {
+            let screen = window.convertToScreen(NSRect(origin: convert(point, to: nil), size: .zero)).origin
+            if shouldAcceptClick(screen) { return super.hitTest(point) }
+        }
+        return nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let window, let onMouseDown {
+            let screen = window.convertToScreen(NSRect(origin: event.locationInWindow, size: .zero)).origin
+            if onMouseDown(screen) { return }
+        }
+        super.mouseDown(with: event)
+    }
 }
 
 /// Owns the panel, positions it over the notch and decides when it should
@@ -62,6 +88,7 @@ final class IslandWindowController {
     /// Short-lived poll that only runs while the pointer is over the pill,
     /// so we notice when it leaves even if no global event arrives.
     private var hoverWatch: AnyCancellable?
+    private var hoverExpandTarget: String?
 
     init(model: IslandModel,
          nowPlaying: NowPlayingService,
@@ -94,7 +121,9 @@ final class IslandWindowController {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.acceptsMouseMovedEvents = true
-        panel.ignoresMouseEvents = true
+        // Click-through is handled by IslandHostingView.hitTest, not by
+        // flipping ignoresMouseEvents (that swallowed the first click on a circle).
+        panel.ignoresMouseEvents = false
 
         let root = IslandRootView(model: model, nowPlaying: nowPlaying, timer: timer, battery: battery,
                                   clipboard: clipboard, controls: controls, quickApps: quickApps,
@@ -103,6 +132,17 @@ final class IslandWindowController {
         host.sizingOptions = []
         host.frame = NSRect(x: 0, y: 0, width: IslandGeometry.panelWidth, height: 240)
         host.autoresizingMask = [.width, .height]
+        host.shouldAcceptClick = { [weak model] screenPoint in
+            model?.hitTestRect().contains(screenPoint) ?? false
+        }
+        host.onMouseDown = { [weak model] screenPoint in
+            guard let model, !model.isExpanded else { return false }
+            if let sat = model.satellite(at: screenPoint) {
+                model.selectSatellite(sat)
+                return true
+            }
+            return false
+        }
         panel.contentView = host
 
         panel.onEscape = { [weak model] in
@@ -260,13 +300,21 @@ final class IslandWindowController {
         }
 
         // A click in our own app but outside the pill (e.g. the menu bar icon).
+        // Clicks on a standalone circle are handled here so they never fall
+        // through to the island (or the app behind it).
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
-            if let self {
-                Task { @MainActor in
-                    self.collapseIfClickOutside()
+            guard let self else { return event }
+            return MainActor.assumeIsolated {
+                if event.type == .leftMouseDown, !self.model.isExpanded {
+                    let screen = self.panel.convertToScreen(NSRect(origin: event.locationInWindow, size: .zero)).origin
+                    if let sat = self.model.satellite(at: screen) {
+                        self.model.selectSatellite(sat)
+                        return nil
+                    }
                 }
+                self.collapseIfClickOutside()
+                return event
             }
-            return event
         }) {
             monitors.append(monitor)
         }
@@ -281,19 +329,29 @@ final class IslandWindowController {
         }
     }
 
+    private func pointerInPill(_ point: NSPoint = NSEvent.mouseLocation) -> Bool {
+        model.pillScreenRect().insetBy(dx: -4, dy: -4).contains(point)
+    }
+
     private func updateMouseState() {
         guard panel.isVisible else {
             hoverWatch = nil
             return
         }
-        let inside = model.hitTestRect().contains(NSEvent.mouseLocation)
-        if panel.ignoresMouseEvents == inside {
-            panel.ignoresMouseEvents = !inside
+        let loc = NSEvent.mouseLocation
+        let sat = model.isExpanded ? nil : model.satellite(at: loc)
+        let inPill = pointerInPill(loc)
+        let inside = inPill || sat != nil || (model.isExpanded && model.hitTestRect().contains(loc))
+        // The pill only reacts to hover when the pointer is on the pill itself,
+        // not when it's on a neighbouring circle.
+        let pillHover = model.isExpanded ? inside : inPill
+        if model.isHovering != pillHover {
+            model.isHovering = pillHover
         }
-        if model.isHovering != inside {
-            model.isHovering = inside
+        if model.hoveredSatellite?.id != sat?.id {
+            model.hoveredSatellite = sat
         }
-        updateHoverExpand(inside: inside)
+        updateHoverExpand(inPill: inPill, satellite: sat, inside: inside)
         if inside {
             if hoverWatch == nil {
                 hoverWatch = Timer.publish(every: 0.15, tolerance: 0.05, on: .main, in: .common)
@@ -309,38 +367,53 @@ final class IslandWindowController {
 
     // MARK: Hover to expand
 
-    private func updateHoverExpand(inside: Bool) {
+    private func updateHoverExpand(inPill: Bool, satellite: IslandSatellite?, inside: Bool) {
         guard prefs.hoverToExpand else {
             hoverExpandTask?.cancel()
             hoverExpandTask = nil
+            hoverExpandTarget = nil
             return
         }
-        if inside {
+        let target: String? = {
+            if model.isExpanded { return "open" }
+            if let satellite { return satellite.id }
+            if inPill { return "pill" }
+            return nil
+        }()
+        if let target, target != "open" {
             hoverCollapseTask?.cancel()
             hoverCollapseTask = nil
-            // Hovering a notification keeps it up; it doesn't open the panel.
-            // A swipe in progress decides on its own.
-            guard !model.isExpanded, model.notification == nil, model.dragProgress == nil,
-                  hoverExpandTask == nil else { return }
+            guard !model.isExpanded, model.notification == nil, model.dragProgress == nil else { return }
+            if hoverExpandTask != nil, hoverExpandTarget == target { return }
+            hoverExpandTask?.cancel()
+            hoverExpandTarget = target
+            let sat = satellite
             hoverExpandTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 guard let self, !Task.isCancelled else { return }
                 self.hoverExpandTask = nil
-                if self.model.isHovering && !self.model.isExpanded && self.model.notification == nil
-                    && self.model.dragProgress == nil {
+                self.hoverExpandTarget = nil
+                guard !self.model.isExpanded, self.model.notification == nil,
+                      self.model.dragProgress == nil else { return }
+                if let sat, self.model.hoveredSatellite?.id == sat.id {
+                    self.model.selectSatellite(sat)
+                    self.expandedByHover = true
+                } else if self.model.isHovering {
                     self.model.expand()
                     self.expandedByHover = true
                 }
             }
-        } else {
+        } else if !inside {
             hoverExpandTask?.cancel()
             hoverExpandTask = nil
+            hoverExpandTarget = nil
             guard expandedByHover, model.isExpanded, hoverCollapseTask == nil else { return }
             hoverCollapseTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 450_000_000)
                 guard let self, !Task.isCancelled else { return }
                 self.hoverCollapseTask = nil
-                if !self.model.isHovering && self.expandedByHover && self.model.dragProgress == nil {
+                if !self.model.hitTestRect().contains(NSEvent.mouseLocation)
+                    && self.expandedByHover && self.model.dragProgress == nil {
                     self.model.collapse()
                 }
             }
@@ -351,6 +424,10 @@ final class IslandWindowController {
 
     private func handleScroll(_ event: NSEvent) {
         guard event.hasPreciseScrollingDeltas else { return }
+        // Swiping a standalone circle shouldn't drag the main island open.
+        if !model.isExpanded, model.satellite(at: NSEvent.mouseLocation) != nil, !pointerInPill() {
+            return
+        }
         // A notification: pull down to open the card, swipe up to close it.
         // Works even with the other gestures turned off. Inside the open card
         // only the header strip counts, so scrolling a long message is safe.
